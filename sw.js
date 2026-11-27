@@ -1,6 +1,6 @@
 // Réseau d'abord, cache en secours. Tout nouveau fichier doit être ajouté à CORE
 // (node tools/check.mjs le contrôle).
-const CACHE = 'sport-v26';
+const CACHE = 'sport-v27';
 const CORE = [
   './',
   'index.html',

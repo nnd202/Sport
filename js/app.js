@@ -181,11 +181,7 @@ function vueAccueil() {
       : `<p class="vide">Aucun programme en cours.</p>`}
     ${prep.length ? `<h3 class="titre-section">En préparation</h3><ul class="liste-programmes">${prep.map((p) => carteProgramme(p)).join('')}</ul>` : ''}
     ${finis.length ? `<h3 class="titre-section">Terminés</h3><ul class="liste-programmes">${finis.map((p) => carteProgramme(p)).join('')}</ul>` : ''}
-    ${tous.length ? '' : '<button class="btn btn-principal btn-large" data-action="programmes">Créer un programme</button>'}
-
-    <div class="pied">
-      <button class="lien discret" data-action="reinitialiser">Réinitialiser la démo</button>
-    </div>`;
+    ${tous.length ? '' : '<button class="btn btn-principal btn-large" data-action="programmes">Créer un programme</button>'}`;
 }
 
 // Écran d'un programme : sa vie au quotidien (séance en cours, splits, chronologie).
@@ -2029,9 +2025,6 @@ app.addEventListener('click', (ev) => {
       S.enregistrer();
       appliquerCouleur();
       return vueAccueil();
-    case 'reinitialiser':
-      if (confirmerDeux(el)) { const c = couleur(); S.reinitialiser(); S.get().reglages.couleur = c; S.enregistrer(); vueAccueil(); toast('Démo réinitialisée'); }
-      return;
     case 'recap': return aller(`#/recap/${d.id}`);
     case 'activite': return fenetreActivite(d.id ? S.activite(d.id) : null);
     case 'modifier-seance': {
