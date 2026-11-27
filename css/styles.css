@@ -555,3 +555,6 @@ button.bloc-temps .crayon svg { width: 11px; height: 11px; }
 .cat-nom { text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--fond); font-weight: 600; }
 .cat-nom small { color: var(--texte-3); font-weight: 500; margin-left: 4px; }
 .bloc-idee .bloc-titres { padding-left: 14px; }
+.liens-edit .titre-choix { margin-bottom: 8px; }
+.ligne-lien input:focus, .ligne-lien input:focus-visible { outline: none; border-color: var(--a); background: #fff; }
+.recherche input:focus-visible { outline: none; }
