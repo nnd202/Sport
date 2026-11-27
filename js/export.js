@@ -24,6 +24,7 @@ function exoModele(e, prefixe) {
   const mesure = e.mesure !== 'charge' ? ` (${MESURES[e.mesure].toLowerCase()}${e.mesure === 'pdc' && e.pct ? `, ${kg(e.pct)} % du poids` : ''})` : '';
   let t = `${prefixe}${e.nom}${e.uni ? ' — unilatéral, valeurs par côté' : ''}${mesure} : ${seriesModele(e)}`;
   if (e.note) t += `\n${' '.repeat(prefixe.length)}Consigne : ${e.note}`;
+  if (e.liens?.length) t += `\n${' '.repeat(prefixe.length)}Liens : ${e.liens.map((l) => l.url).join(' · ')}`;
   return t;
 }
 

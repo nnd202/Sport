@@ -22,6 +22,12 @@ const I = {
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   croix: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
+  video: '<svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="3"/><path d="M10.5 9.5v5l4-2.5z" class="plein"/></svg>',
+  article: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M10 12h5M10 15.5h5"/></svg>',
+  maillon: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  ampoule: '<svg viewBox="0 0 24 24"><path d="M9 17.5h6M10 21h4"/><path d="M8.5 14.5a6 6 0 1 1 7 0c-.8.6-1 1.3-1 2.5h-5c0-1.2-.2-1.9-1-2.5z"/></svg>',
+  haut: '<svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>',
+  bas: '<svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg>',
   passer: '<svg viewBox="0 0 24 24"><path d="M5 16c1-5 5-8 10-7l3 .5"/><path d="M15 6l3 3.5-3.5 3"/><path d="M5 19h6"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" class="plein"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6.5" y="5.5" width="4" height="13" rx="1.2" class="plein"/><rect x="13.5" y="5.5" width="4" height="13" rx="1.2" class="plein"/></svg>',
@@ -33,6 +39,7 @@ const I = {
   ecran: '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>',
   partage: '<svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
   chrono: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 13V9.5M10 3h4"/></svg>',
+  loupe: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
   droite: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
   crayon: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   liste: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" class="plein"/><circle cx="4.5" cy="12" r="1.2" class="plein"/><circle cx="4.5" cy="18" r="1.2" class="plein"/></svg>',
@@ -87,6 +94,9 @@ function route() {
   if (m && S.seance(m[1])) return vueRecap(S.seance(m[1]));
   if (h === '#/programmes') return vueProgrammes();
   if (h === '#/corps') return vueCorps();
+  if (h === '#/idees') return vueIdees();
+  const mi = h.match(/^#\/idee\/([^/]+)$/);
+  if (mi && S.idee(mi[1])) return vueIdee(S.idee(mi[1]));
   const mq = h.match(/^#\/p\/([^/]+)$/);
   if (mq && S.programme(mq[1])) return vuePrincipale(S.programme(mq[1]));
   const mc = h.match(/^#\/calendrier\/([^/]+)$/);
@@ -140,6 +150,14 @@ function actions(liste) {
     `<button class="action-tete" data-action="${action}" ${extra}>${I[icone]}<span>${libelle}</span></button>`).join('')}</nav>`;
 }
 
+/** Date et heure du dernier export complet, en petit sous « Exporter » (comme Géo quiz). */
+function texteDernierExport() {
+  const d = S.get().reglages.dernierExport;
+  if (!d) return '<small class="date-export">jamais</small>';
+  const t = new Date(d);
+  return `<small class="date-export">${t.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} · ${t.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</small>`;
+}
+
 /** « 23 séances dont 4 libres » : séances de split et activités libres du programme. */
 function texteNbSeances(p) {
   const n = S.seancesDe(p.id).length, l = S.activitesDe(p).length, t = n + l;
@@ -174,9 +192,10 @@ function vueAccueil() {
   app.innerHTML = `
     <header class="bandeau-tete">
       <div class="bandeau-ligne"><div class="bandeau-titre"><small>${jour}</small><h1>Mes programmes</h1></div></div>
-      ${actions([['programmes', 'reglages', 'Gérer'], ['mensurations', 'regle', 'Corps'], ['salle', 'lieu', 'Salle'], ['sauvegarder', 'partage', 'Exporter']])}
+      ${actions([['programmes', 'reglages', 'Gérer'], ['mensurations', 'regle', 'Corps'], ['salle', 'lieu', 'Salle'], ['sauvegarder', 'partage', `Exporter${texteDernierExport()}`]])}
     </header>
 
+    ${carteIdees()}
     ${enCours.length ? `<h3 class="titre-section">En cours</h3><ul class="liste-programmes">${enCours.map((p) => carteProgramme(p, true)).join('')}</ul>`
       : `<p class="vide">Aucun programme en cours.</p>`}
     ${prep.length ? `<h3 class="titre-section">En préparation</h3><ul class="liste-programmes">${prep.map((p) => carteProgramme(p)).join('')}</ul>` : ''}
@@ -981,7 +1000,7 @@ function vueSplit(p, sp) {
             <div class="bloc-titres">
               ${b.exos.map((e) => `
                 <button class="modele-exo" data-action="modele-exo" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}" data-exo="${e.id}">
-                  <span class="exo-titre"><span class="exo-nom">${esc(e.nom)}</span>${e.uni ? '<span class="etiquette">Unilatéral</span>' : ''}</span>
+                  <span class="exo-titre"><span class="exo-nom">${esc(e.nom)}</span>${pastilleLiens(e)}${e.uni ? '<span class="etiquette">Unilatéral</span>' : ''}</span>
                   <small>${texteModele(e)}${e.mesure !== 'charge' ? ` · ${MESURES[e.mesure].toLowerCase()}` : ''}</small>
                   ${e.note ? `<small class="exo-note">${esc(e.note)}</small>` : ''}
                 </button>`).join('')}
@@ -990,6 +1009,7 @@ function vueSplit(p, sp) {
           <div class="bloc-pied">
             <button data-action="modele-repos" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}">${I.chrono} repos ${duree(b.repos)}</button>
             <button data-action="modele-enchainer" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}" ${b.exos.length >= 4 ? 'disabled' : ''}>${I.plus} enchaîner</button>
+            <button data-action="vers-idee" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}">${I.ampoule} idée</button>
           </div>
         </article>`).join('')}
     </div>
@@ -1022,6 +1042,88 @@ function pctSuggere(nom) {
   if (/lombaire|hyperext|extension du dos/.test(n)) return 50;
   return null;
 }
+
+// --- Liens d'un exercice (vidéo, article, autre) ----------------------------------
+
+const TYPES_LIEN = { video: ['Vidéo', 'video'], article: ['Article', 'article'], autre: ['Autre', 'maillon'] };
+const ORDRE_TYPES = ['video', 'article', 'autre'];
+const typeDeLien = (url) => (/youtu\.?be|instagram\.com|tiktok\.com|vimeo\.com|dailymotion|fb\.watch|facebook\.com\/(watch|reel)/i.test(url) ? 'video' : 'article');
+const iconeLien = (t) => I[(TYPES_LIEN[t] || TYPES_LIEN.autre)[1]];
+
+function ligneLienEdit(l = {}) {
+  const type = l.type || 'video';
+  return `<div class="ligne-lien" data-lien data-type="${type}" ${l.url ? '' : 'data-auto="1"'}>
+    <button type="button" class="type-lien" data-f="type-lien" aria-label="Type de lien : ${TYPES_LIEN[type][0]}">${iconeLien(type)}</button>
+    <input name="l-url" inputmode="url" autocomplete="off" value="${esc(l.url || '')}" placeholder="Coller un lien">
+    <button type="button" class="btn-icone petit" data-f="retirer-lien" aria-label="Retirer ce lien">${I.croix}</button>
+  </div>`;
+}
+
+function champLiens(liens = []) {
+  return `<div class="liens-edit" data-liens-edit>
+    <p class="titre-choix">Liens <small>touche l'icône pour changer le type</small></p>
+    <div data-liens>${liens.map(ligneLienEdit).join('')}</div>
+    <button type="button" class="lien" data-f="ajouter-lien">${I.plus} lien</button>
+  </div>`;
+}
+
+function brancherLiens(form) {
+  const z = form.querySelector('[data-liens-edit]');
+  if (!z) return;
+  const majType = (ligne, t) => {
+    ligne.dataset.type = t;
+    const b = ligne.querySelector('.type-lien');
+    b.innerHTML = iconeLien(t); b.setAttribute('aria-label', `Type de lien : ${TYPES_LIEN[t][0]}`);
+  };
+  z.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-f="ajouter-lien"]')) {
+      z.querySelector('[data-liens]').insertAdjacentHTML('beforeend', ligneLienEdit());
+      z.querySelector('[data-lien]:last-child input').focus();
+      return;
+    }
+    const r = ev.target.closest('[data-f="retirer-lien"]');
+    if (r) return r.closest('[data-lien]').remove();
+    const t = ev.target.closest('[data-f="type-lien"]');
+    if (t) {
+      const ligne = t.closest('[data-lien]');
+      delete ligne.dataset.auto;
+      majType(ligne, ORDRE_TYPES[(ORDRE_TYPES.indexOf(ligne.dataset.type) + 1) % ORDRE_TYPES.length]);
+    }
+  });
+  z.addEventListener('input', (ev) => {
+    const ligne = ev.target.closest('[data-lien]');
+    if (ligne?.dataset.auto && ev.target.value.trim()) majType(ligne, typeDeLien(ev.target.value));
+  });
+}
+
+function lireLiens(form) {
+  return [...form.querySelectorAll('[data-lien]')].map((l) => {
+    let url = l.querySelector('input').value.trim();
+    const m = url.match(/https?:\/\/\S+/);
+    if (m) url = m[0]; else if (url && !/^https?:/i.test(url)) url = `https://${url}`;
+    return url ? { url, type: l.dataset.type || typeDeLien(url) } : null;
+  }).filter(Boolean);
+}
+
+/** Une seule pastille par exercice : icône du premier lien + nombre. */
+function pastilleLiens(e, attributs = '') {
+  const l = e.liens || [];
+  if (!l.length) return '';
+  const contenu = `${iconeLien(l[0].type)}${l.length > 1 ? `<span>${l.length}</span>` : ''}`;
+  return attributs
+    ? `<button type="button" class="pastille-liens" ${attributs} aria-label="${l.length > 1 ? `${l.length} liens` : 'Ouvrir le lien'}">${contenu}</button>`
+    : `<span class="pastille-liens inerte">${contenu}</span>`;
+}
+
+function ouvrirLiens(e) {
+  const l = e.liens || [];
+  if (l.length === 1) return window.open(l[0].url, '_blank', 'noopener');
+  ouvrirFenetre(`
+    <h2>${esc(e.nom)}</h2>
+    <div class="liste-liens">${l.map((x, i) => `<a class="ligne-lien-ouvrir" href="${esc(x.url)}" target="_blank" rel="noopener">${iconeLien(x.type)}<span>Lien ${i + 1}</span><small>${TYPES_LIEN[x.type]?.[0] || 'Autre'}</small></a>`).join('')}</div>`);
+}
+
+const copieLiens = (l) => (l || []).map((x) => ({ ...x }));
 
 function champPct(e) {
   const poids = S.poidsAu(aujourdhui());
@@ -1098,12 +1200,15 @@ function lireLignes(form, mesure) {
 }
 
 /** Fenêtre d'un exercice du modèle. bloc null = nouvel exercice dans un nouveau bloc. */
-function fenetreModeleExo(p, sp, bloc, exo) {
+/** Contexte d'édition d'un modèle : un split, ou une idée de la base. */
+const cxSplit = (p, sp) => ({ porteur: sp, rafraichir: () => vueSplit(p, sp), propager: true });
+
+function fenetreModeleExo(cx, bloc, exo) {
   const nouveau = !exo;
   const e = exo || { nom: '', mesure: 'charge', uni: false, note: '', series: [valeursParDefaut('charge'), valeursParDefaut('charge'), valeursParDefaut('charge')] };
   ouvrirFenetre(`
     <form>
-      <h2>${nouveau ? (bloc ? 'Enchaîner un exercice' : 'Nouvel exercice') : 'Exercice du modèle'}</h2>
+      <h2>${nouveau ? (cx.titreNouveau || (bloc ? 'Enchaîner un exercice' : 'Nouvel exercice')) : (cx.titre || 'Exercice du modèle')}</h2>
       <label class="champ"><span>Nom</span><input name="nom" value="${esc(e.nom)}" required autocomplete="off" autocapitalize="sentences" placeholder="Squat"></label>
       ${choixMesure(e.mesure)}
       <label class="interrupteur"><input type="checkbox" name="uni" ${e.uni ? 'checked' : ''}><span></span>Unilatéral (valeurs par côté)</label>
@@ -1115,25 +1220,27 @@ function fenetreModeleExo(p, sp, bloc, exo) {
       </div>
       <p class="aide" data-aide-echauffement ${e.mesure === 'echauffement' ? '' : 'hidden'}>Un échauffement se coche simplement en séance : pas de séries, pas de repos, pas de stats.</p>
       <label class="champ"><span>Note</span><textarea name="note" rows="2" placeholder="Tempo 3-1-1, bras opposé en tension, demi-reps en fin de série…">${esc(e.note)}</textarea></label>
+      ${champLiens(e.liens)}
       <button class="btn btn-principal btn-large">Enregistrer</button>
       ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer cet exercice</button></div>'}
     </form>`, (fd, form) => {
     const mesure = fd.get('mesure');
     const pctTxt = String(fd.get('pct') || '').trim();
     const pct = mesure === 'pdc' && pctTxt ? Math.min(200, Math.max(1, num(pctTxt))) : null;
-    const donnees = { nom: majuscule(fd.get('nom')), mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), series: lireLignes(form, mesure), pct, assiste: mesure === 'pdc' && fd.get('assiste') === 'on' };
-    if (!nouveau && pct !== (exo.pct ?? null) && mesure === 'pdc') {
+    const donnees = { nom: majuscule(fd.get('nom')), mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), series: lireLignes(form, mesure), pct, assiste: mesure === 'pdc' && fd.get('assiste') === 'on', liens: lireLiens(form) };
+    if (cx.propager && !nouveau && pct !== (exo.pct ?? null) && mesure === 'pdc') {
       const n = S.propagerPct(exo.id, pct);
       if (n) setTimeout(() => toast(`Pourcentage appliqué aussi à ${n} séance${n > 1 ? 's' : ''} déjà faite${n > 1 ? 's' : ''}`), 50);
     }
     if (nouveau) {
       const ex = { id: uid('e'), ...donnees };
       if (bloc) bloc.exos.push(ex);
-      else sp.blocs.push({ id: uid('b'), repos: ['cardio', 'echauffement'].includes(ex.mesure) ? 0 : 90, exos: [ex] });
+      else cx.porteur.blocs.push({ id: uid('b'), repos: reposDefaut(ex), exos: [ex] });
     } else Object.assign(exo, donnees);
-    S.enregistrer(); fermer(); vueSplit(p, sp);
+    S.enregistrer(); fermer(); cx.rafraichir();
   });
   const form = couche.querySelector('form');
+  brancherLiens(form);
   const zone = form.querySelector('[data-lignes]');
   const renumeroter = () => zone.querySelectorAll('[data-ligne] .serie-num').forEach((n, i) => { n.textContent = i + 1; });
   form.querySelector('[data-f="ajouter-ligne"]').onclick = () => {
@@ -1169,13 +1276,13 @@ function fenetreModeleExo(p, sp, bloc, exo) {
   if (sup) sup.onclick = () => {
     if (!confirmerDeux(sup)) return;
     bloc.exos = bloc.exos.filter((x) => x.id !== exo.id);
-    if (!bloc.exos.length) sp.blocs = sp.blocs.filter((x) => x.id !== bloc.id);
-    S.enregistrer(); fermer(); vueSplit(p, sp);
+    if (!bloc.exos.length) cx.porteur.blocs = cx.porteur.blocs.filter((x) => x.id !== bloc.id);
+    S.enregistrer(); fermer(); cx.rafraichir();
   };
   if (nouveau) setTimeout(() => form.elements.nom.focus(), 60);
 }
 
-function fenetreModeleRepos(p, sp, bloc) {
+function fenetreModeleRepos(cx, bloc) {
   ouvrirFenetre(`
     <form>
       <h2>Repos prévu</h2>
@@ -1185,7 +1292,7 @@ function fenetreModeleRepos(p, sp, bloc) {
       <button class="btn btn-principal btn-large">Enregistrer</button>
     </form>`, (fd) => {
     bloc.repos = Math.max(0, Math.round(num(fd.get('repos'))));
-    S.enregistrer(); fermer(); vueSplit(p, sp);
+    S.enregistrer(); fermer(); cx.rafraichir();
   });
   const champ = couche.querySelector('[name=repos]');
   const lisible = couche.querySelector('[data-lisible]');
@@ -1193,6 +1300,269 @@ function fenetreModeleRepos(p, sp, bloc) {
   champ.addEventListener('input', maj);
   couche.querySelector('form').addEventListener('click', () => setTimeout(maj, 0));
 }
+
+// --- Base d'idées d'exercices -----------------------------------------------------
+// Une idée = un bloc (1 à 4 exercices) rangé à part, avec une catégorie et un matériel facultatifs.
+// Piocher une idée en recopie les exercices : l'idée et les programmes ne s'influencent jamais.
+
+const filtreIdees = { cat: 'toutes', q: '' };
+const nomIdee = (i) => i.nom || i.exos.map((e) => e.nom).join(' + ') || 'Idée sans nom';
+const reposDefaut = (ex) => (['cardio', 'echauffement'].includes(ex.mesure) ? 0 : 90);
+const sansAccents = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function copieExo(e) {
+  return {
+    id: uid('e'), nom: e.nom, mesure: e.mesure, uni: !!e.uni, note: e.note || '', pct: e.pct ?? null, assiste: !!e.assiste,
+    liens: copieLiens(e.liens),
+    series: (e.series || []).map((x) => ({ ...(x.prevu || x), paliers: (x.paliers || x.prevu?.paliers)?.map((p) => ({ ...p })) })).map(({ fait, faitA, saute, prevu, ...v }) => v),
+  };
+}
+
+function cxIdee(idee) {
+  const nouvelle = !S.idee(idee.id);
+  return {
+    porteur: { get blocs() { return idee.exos.length ? [idee] : []; }, set blocs(v) { if (!v.includes(idee)) idee.exos = []; } },
+    titreNouveau: nouvelle ? 'Nouvelle idée' : null,
+    titre: "Exercice de l'idée",
+    rafraichir: () => {
+      if (!idee.exos.length) { if (!nouvelle) { S.supprimerIdee(idee.id); toast('Idée supprimée'); } return aller('#/idees'); }
+      if (nouvelle && !S.idee(idee.id)) {
+        idee.repos = reposDefaut(idee.exos[0]);
+        S.ajouterIdee(idee);
+        return aller(`#/idee/${idee.id}`);
+      }
+      vueIdee(idee);
+    },
+  };
+}
+
+function nouvelleIdee() {
+  const cat = filtreIdees.cat !== 'toutes' && filtreIdees.cat !== 'sans' ? filtreIdees.cat : null;
+  const idee = { id: uid('i'), nom: null, categorie: cat, materiel: '', repos: 90, exos: [] };
+  fenetreModeleExo(cxIdee(idee), idee, null);
+}
+
+function carteIdees() {
+  const { categories, liste } = S.idees();
+  return `<button class="carte-idees" data-action="idees">
+    <span class="icone-idees">${I.ampoule}</span>
+    <span class="texte-idees"><strong>Mes idées d'exercices</strong><small>${liste.length ? `${liste.length} idée${liste.length > 1 ? 's' : ''}${categories.length ? ` · ${categories.length} catégorie${categories.length > 1 ? 's' : ''}` : ''}` : 'Ta base pour concevoir tes programmes'}</small></span>
+    <span class="chevron-droit">${I.droite}</span>
+  </button>`;
+}
+
+function resumeIdee(i) {
+  const n = i.exos.length;
+  const quoi = n > 1 ? `${n} exercices` : (i.exos[0] ? texteModele(i.exos[0]) + (i.exos[0].mesure !== 'charge' ? ` · ${MESURES[i.exos[0].mesure].toLowerCase()}` : '') : '');
+  return [quoi, i.materiel].filter(Boolean).map(esc).join(' · ');
+}
+
+/** Liste des idées filtrée (recherche + catégorie), groupée par catégorie dans l'ordre choisi. */
+function listeIdees({ q = '', cat = 'toutes', choisir = false, max = 4 } = {}) {
+  const { categories, liste } = S.idees();
+  const qq = sansAccents(q).trim();
+  const ok = (i) => (!qq || sansAccents([nomIdee(i), i.materiel, ...i.exos.map((e) => e.nom)].join(' ')).includes(qq))
+    && (cat === 'toutes' || (cat === 'sans' ? !categories.some((c) => c.id === i.categorie) : i.categorie === cat));
+  const groupes = [...categories.map((c) => ({ nom: c.nom, items: liste.filter((i) => i.categorie === c.id) })),
+    { nom: 'Sans catégorie', items: liste.filter((i) => !categories.some((c) => c.id === i.categorie)) }]
+    .map((g) => ({ ...g, items: g.items.filter(ok).sort((a, b) => nomIdee(a).localeCompare(nomIdee(b), 'fr')) })).filter((g) => g.items.length);
+  if (!groupes.length) return `<p class="vide">${liste.length ? 'Aucune idée ne correspond.' : 'Aucune idée pour l\'instant.'}</p>`;
+  return groupes.map((g) => `
+    <h3 class="titre-section">${esc(g.nom)}</h3>
+    <ul class="pool idees">${g.items.map((i) => {
+      const trop = choisir && i.exos.length > max;
+      return `<li><button class="idee ${trop ? 'trop' : ''}" ${choisir ? `type="button" data-f="choisir" data-id="${i.id}"` : `data-action="ouvrir-idee" data-id="${i.id}"`} ${trop ? 'disabled' : ''}>
+        <span class="idee-texte"><strong>${esc(nomIdee(i))}${i.exos.some((e) => e.liens?.length) ? pastilleLiens(i.exos.find((e) => e.liens?.length)) : ''}</strong>
+        <small>${trop ? `${i.exos.length} exercices : maximum ${max} ici` : resumeIdee(i)}</small></span>
+        ${choisir ? (trop ? '' : `<span class="ajout-idee">${I.plus}</span>`) : `<span class="chevron-droit">${I.droite}</span>`}
+      </button></li>`;
+    }).join('')}</ul>`).join('');
+}
+
+function pucesCategories(cat, attr) {
+  const { categories, liste } = S.idees();
+  const sans = liste.some((i) => !categories.some((c) => c.id === i.categorie));
+  const l = [['toutes', 'Toutes'], ...categories.map((c) => [c.id, c.nom]), ...(sans && categories.length ? [['sans', 'Sans catégorie']] : [])];
+  return l.length > 1 ? `<div class="choix defile">${l.map(([id, n]) => `<button type="button" class="puce ${id === cat ? 'choisi' : ''}" ${attr}="${id}" data-cat="${id}">${esc(n)}</button>`).join('')}</div>` : '';
+}
+
+function vueIdees() {
+  flottant.innerHTML = '';
+  const { liste } = S.idees();
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="accueil" aria-label="Retour">${I.retour}</button>
+        <div class="bandeau-titre"><small>${liste.length} idée${liste.length > 1 ? 's' : ''}</small><h1>Mes idées</h1></div>
+      </div>
+      ${actions([['nouvelle-idee', 'plus', 'Nouvelle idée'], ['categories-idees', 'reglages', 'Catégories']])}
+    </header>
+    ${liste.length ? `<label class="recherche">${I.loupe || ''}<input type="search" data-recherche placeholder="Chercher un exercice, une machine…" value="${esc(filtreIdees.q)}" autocomplete="off"></label>` : ''}
+    ${pucesCategories(filtreIdees.cat, 'data-action="filtre-idees"')}
+    <div data-liste-idees>${listeIdees(filtreIdees)}</div>
+    ${liste.length ? '' : '<p class="aide centre">Ajoute un exercice seul ou un enchaînement tout prêt. Depuis un split, le bouton « idée » d\'un bloc l\'envoie aussi ici.</p>'}`;
+  const r = app.querySelector('[data-recherche]');
+  if (r) r.addEventListener('input', () => { filtreIdees.q = r.value; app.querySelector('[data-liste-idees]').innerHTML = listeIdees(filtreIdees); });
+  window.scrollTo(0, 0);
+}
+
+function vueIdee(idee) {
+  flottant.innerHTML = '';
+  const cat = S.idees().categories.find((c) => c.id === idee.categorie);
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="idees" aria-label="Retour">${I.retour}</button>
+        <button class="bandeau-titre titre-modifiable" data-action="renommer-idee" data-id="${idee.id}">
+          <small>Idée${cat ? ` · ${esc(cat.nom)}` : ''}</small>
+          <h1>${esc(nomIdee(idee))} <span class="crayon">${I.crayon}</span></h1></button>
+      </div>
+    </header>
+    <ul class="pool"><li><button class="split ligne-prog" data-action="infos-idee" data-id="${idee.id}" style="--c:var(--b)">
+      <span class="split-texte"><strong>${cat ? esc(cat.nom) : 'Sans catégorie'}</strong><small>${idee.materiel ? `Matériel : ${esc(idee.materiel)}` : 'Matériel : non précisé'}</small></span>
+      <span class="chevron-droit">${I.droite}</span>
+    </button></li></ul>
+    <div class="blocs">
+      <article class="bloc bloc-idee">
+        <div class="bloc-tete"><div class="bloc-titres">
+          ${idee.exos.map((e) => `
+            <button class="modele-exo" data-action="idee-exo" data-id="${idee.id}" data-exo="${e.id}">
+              <span class="exo-titre"><span class="exo-nom">${esc(e.nom)}</span>${pastilleLiens(e)}${e.uni ? '<span class="etiquette">Unilatéral</span>' : ''}</span>
+              <small>${texteModele(e)}${e.mesure !== 'charge' ? ` · ${MESURES[e.mesure].toLowerCase()}` : ''}</small>
+              ${e.note ? `<small class="exo-note">${esc(e.note)}</small>` : ''}
+            </button>`).join('')}
+        </div></div>
+        <div class="bloc-pied">
+          <button data-action="idee-repos" data-id="${idee.id}">${I.chrono} repos ${duree(idee.repos)}</button>
+          <button data-action="idee-enchainer" data-id="${idee.id}" ${idee.exos.length >= 4 ? 'disabled' : ''}>${I.plus} enchaîner</button>
+        </div>
+      </article>
+    </div>
+    <p class="aide centre">Piocher cette idée dans un split en recopie les exercices : la modifier ici ne change pas tes programmes.</p>
+    <div class="pied"><button class="lien danger" data-action="supprimer-idee" data-id="${idee.id}">Supprimer cette idée</button></div>`;
+  window.scrollTo(0, 0);
+}
+
+/** Catégorie (puces + nouvelle) et matériel (avec suggestions) d'une idée. */
+function champsClassement(categorie, materiel) {
+  const { categories, liste } = S.idees();
+  const materiels = [...new Set(liste.map((i) => i.materiel).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  return `
+    <p class="titre-choix">Catégorie</p>
+    <div class="choix" data-groupe>
+      <input type="hidden" name="categorie" value="${categorie || ''}">
+      <button type="button" class="puce ${!categorie ? 'choisi' : ''}" data-choix="">Aucune</button>
+      ${categories.map((c) => `<button type="button" class="puce ${c.id === categorie ? 'choisi' : ''}" data-choix="${c.id}">${esc(c.nom)}</button>`).join('')}
+    </div>
+    <label class="champ"><span>Ou nouvelle catégorie</span><input name="nouvelleCat" autocomplete="off" autocapitalize="sentences" placeholder="Boxe, Jambes, Mobilité…"></label>
+    <label class="champ"><span>Matériel <small>facultatif</small></span><input name="materiel" list="materiels" autocomplete="off" autocapitalize="sentences" value="${esc(materiel || '')}" placeholder="Machine abductor, élastique…"></label>
+    <datalist id="materiels">${materiels.map((m) => `<option value="${esc(m)}">`).join('')}</datalist>`;
+}
+
+function lireClassement(fd) {
+  const n = majuscule(fd.get('nouvelleCat'));
+  return { categorie: n ? S.categorieIdee(n).id : (fd.get('categorie') || null), materiel: majuscule(fd.get('materiel')) };
+}
+
+function fenetreInfosIdee(idee) {
+  ouvrirFenetre(`
+    <form>
+      <h2>Classement</h2>
+      ${champsClassement(idee.categorie, idee.materiel)}
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+    </form>`, (fd) => { Object.assign(idee, lireClassement(fd)); S.enregistrer(); fermer(); vueIdee(idee); });
+}
+
+/** Bloc d'un split → nouvelle idée (copie). */
+function fenetreVersIdee(bloc) {
+  const proposition = bloc.exos.map((e) => e.nom).join(' + ');
+  ouvrirFenetre(`
+    <form>
+      <h2>Enregistrer dans mes idées</h2>
+      <p class="aide">${esc(proposition)} · une copie : modifier l'un ne changera pas l'autre.</p>
+      <label class="champ"><span>Nom <small>facultatif</small></span><input name="nom" autocomplete="off" autocapitalize="sentences" placeholder="${esc(proposition)}"></label>
+      ${champsClassement(filtreIdees.cat !== 'toutes' && filtreIdees.cat !== 'sans' ? filtreIdees.cat : null, '')}
+      <button class="btn btn-principal btn-large">Enregistrer l'idée</button>
+    </form>`, (fd) => {
+    S.ajouterIdee({ id: uid('i'), nom: majuscule(fd.get('nom')) || null, ...lireClassement(fd), repos: bloc.repos, exos: bloc.exos.map(copieExo) });
+    fermer(); toast('Ajouté à tes idées');
+  });
+}
+
+/** « + Exercice » ou « Enchaîner » : saisir un nouvel exercice ou piocher dans les idées. */
+function ajouterAuModele(cx, bloc) {
+  const max = 4 - (bloc ? bloc.exos.length : 0);
+  if (!S.idees().liste.length) return fenetreModeleExo(cx, bloc, null);
+  const etatPioche = { q: '', cat: 'toutes', choisir: true, max };
+  ouvrirFenetre(`
+    <div class="pioche">
+      <h2>${bloc ? 'Enchaîner' : 'Ajouter un exercice'}</h2>
+      <button type="button" class="btn btn-large" data-f="nouveau">${I.crayon} Saisir un nouvel exercice</button>
+      <p class="titre-choix">…ou piocher dans mes idées${bloc ? ` <small>${max} place${max > 1 ? 's' : ''} dans ce bloc</small>` : ''}</p>
+      <label class="recherche"><input type="search" data-recherche placeholder="Chercher…" autocomplete="off"></label>
+      ${pucesCategories('toutes', 'data-f="cat"')}
+      <div data-liste-idees>${listeIdees(etatPioche)}</div>
+    </div>`);
+  const z = couche.querySelector('.pioche');
+  const maj = () => { z.querySelector('[data-liste-idees]').innerHTML = listeIdees(etatPioche); };
+  z.querySelector('[data-recherche]').addEventListener('input', (ev) => { etatPioche.q = ev.target.value; maj(); });
+  z.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-f="nouveau"]')) return fenetreModeleExo(cx, bloc, null);
+    const c = ev.target.closest('[data-f="cat"]');
+    if (c) { etatPioche.cat = c.dataset.cat; z.querySelectorAll('[data-f="cat"]').forEach((b) => b.classList.toggle('choisi', b === c)); return maj(); }
+    const ch = ev.target.closest('[data-f="choisir"]');
+    if (!ch || ch.disabled) return;
+    const idee = S.idee(ch.dataset.id);
+    const copies = idee.exos.map(copieExo);
+    if (bloc) bloc.exos.push(...copies);
+    else cx.porteur.blocs.push({ id: uid('b'), repos: idee.repos ?? reposDefaut(copies[0]), exos: copies });
+    S.enregistrer(); fermer(); cx.rafraichir();
+    toast(`${nomIdee(idee)} ajouté`);
+  });
+}
+
+function fenetreCategories() {
+  const { categories, liste } = S.idees();
+  const nb = (id) => liste.filter((i) => i.categorie === id).length;
+  ouvrirFenetre(`
+    <form>
+      <h2>Catégories</h2>
+      <p class="aide">L'ordre ici est celui de la page des idées. Supprimer une catégorie garde ses idées, sans catégorie.</p>
+      <ul class="liste-cats">${categories.map((c, k) => `
+        <li data-id="${c.id}">
+          <button type="button" class="cat-nom" data-f="renommer">${esc(c.nom)} <small>${nb(c.id)}</small></button>
+          <button type="button" class="btn-icone petit" data-f="monter" ${k ? '' : 'disabled'} aria-label="Monter">${I.haut}</button>
+          <button type="button" class="btn-icone petit" data-f="descendre" ${k < categories.length - 1 ? '' : 'disabled'} aria-label="Descendre">${I.bas}</button>
+          <button type="button" class="btn-icone petit" data-f="supprimer" aria-label="Supprimer">${I.croix}</button>
+        </li>`).join('') || '<li class="vide">Aucune catégorie.</li>'}</ul>
+      <label class="champ"><span>Nouvelle catégorie</span><input name="nom" autocomplete="off" autocapitalize="sentences" placeholder="Jambes, Pecs, Boxe…"></label>
+      <button class="btn btn-principal btn-large">Ajouter</button>
+    </form>`, (fd) => {
+    const n = majuscule(fd.get('nom'));
+    if (!n) return fermer();
+    S.categorieIdee(n); fenetreCategories(); vueIdeesSiOuverte();
+  });
+  couche.querySelector('.liste-cats').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-f]');
+    if (!b) return;
+    const id = b.closest('li').dataset.id;
+    const c = categories.find((x) => x.id === id);
+    const k = categories.indexOf(c);
+    if (b.dataset.f === 'renommer') return fenetreNom('Catégorie', c.nom, '', (n) => { c.nom = majuscule(n); S.enregistrer(); fenetreCategories(); vueIdeesSiOuverte(); });
+    if (b.dataset.f === 'monter' || b.dataset.f === 'descendre') {
+      const j = k + (b.dataset.f === 'monter' ? -1 : 1);
+      [categories[k], categories[j]] = [categories[j], categories[k]];
+    }
+    if (b.dataset.f === 'supprimer') {
+      if (!confirmerDeux(b)) return;
+      S.supprimerCategorie(id);
+      if (filtreIdees.cat === id) filtreIdees.cat = 'toutes';
+    }
+    S.enregistrer(); fenetreCategories(); vueIdeesSiOuverte();
+  });
+}
+
+const vueIdeesSiOuverte = () => { if (location.hash === '#/idees') vueIdees(); };
 
 // --- Séance -------------------------------------------------------------------------
 
@@ -1363,6 +1733,7 @@ function carteBloc(s, b, est, prec) {
   const titres = exos.map((e) => `
     <div class="exo-titre">
       <button class="exo-nom" data-action="editer-exo" data-bloc="${b.id}" data-exo="${e.id}">${esc(e.nom)}</button>
+      ${pastilleLiens(e, `data-action="liens-exo" data-bloc="${b.id}" data-exo="${e.id}"`)}
       ${b.replie ? '' : etiquettes(e, s)}
     </div>
     ${e.note && !b.replie ? `<p class="exo-note">${esc(e.note)}</p>` : ''}`).join('');
@@ -1756,12 +2127,13 @@ function fenetreExo(s, blocId, exoId) {
   ouvrirFenetre(`
     <form>
       <h2>Modifier l'exercice</h2>
-      <p class="aide">Nom, mesure et unilatéral : pour cette séance seulement. La note, elle, est gardée pour les prochaines séances.</p>
+      <p class="aide">Nom, mesure et unilatéral : pour cette séance seulement. La note et les liens, eux, sont gardés pour les prochaines séances.</p>
       <label class="champ"><span>Nom</span><input name="nom" value="${esc(e.nom)}" required autocapitalize="sentences"></label>
       ${choixMesure(e.mesure)}
       <label class="interrupteur"><input type="checkbox" name="uni" ${e.uni ? 'checked' : ''}><span></span>Unilatéral (valeurs par côté)</label>
       <div data-pct ${e.mesure === 'pdc' ? '' : 'hidden'}>${champPct(e)}</div>
       <label class="champ"><span>Note</span><textarea name="note" rows="2" placeholder="Bras opposé en tension, demi-reps en fin de série…">${esc(e.note)}</textarea></label>
+      ${champLiens(e.liens)}
       <button class="btn btn-principal btn-large">Enregistrer</button>
       ${e.remplace || e.ponctuel ? '<div class="actions-sec"><button type="button" class="lien danger" data-f="retirer">Retirer cet exercice</button></div>' : ''}
     </form>`, (fd) => {
@@ -1769,12 +2141,14 @@ function fenetreExo(s, blocId, exoId) {
     if (mesure !== e.mesure) e.series.forEach((x) => { if (mesure === 'cardio' && x.min == null) x.min = 20; if (mesure === 'temps' && x.sec == null) x.sec = 30; if (mesure !== 'temps' && x.reps == null) x.reps = 10; if (mesure === 'charge' && x.kg == null) x.kg = 0; });
     const pctTxt = String(fd.get('pct') || '').trim();
     Object.assign(e, { nom: majuscule(fd.get('nom')) || e.nom, mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), pct: mesure === 'pdc' && pctTxt ? num(pctTxt) : null, assiste: mesure === 'pdc' && fd.get('assiste') === 'on' });
-    // La note est transversale : elle repart dans le modèle et suit les prochaines séances.
+    e.liens = lireLiens(couche.querySelector('form'));
+    // Note et liens sont transversaux : ils repartent dans le modèle et suivent les prochaines séances.
     const modele = e.src && S.exoModele(s.programmeId, s.splitId, e.src);
-    if (modele) modele.note = e.note;
+    if (modele) { modele.note = e.note; modele.liens = copieLiens(e.liens); }
     S.enregistrer(); fermer(); vueSeance();
   });
   const fe = couche.querySelector('form');
+  brancherLiens(fe);
   fe.elements.mesure.addEventListener('change', () => {
     fe.querySelector('[data-pct]').hidden = fe.elements.mesure.value !== 'pdc';
     if (fe.elements.mesure.value === 'pdc' && !fe.elements.pct.value) fe.elements.pct.value = pctSuggere(fe.elements.nom.value) ?? '';
@@ -1984,7 +2358,12 @@ function fenetreSauvegarde() {
     <p class="aide">Réimporter un export complet remplace toutes les données de cet appareil.</p>
     <label class="btn btn-large fichier">Choisir un export complet<input type="file" accept=".txt,.json,text/plain,application/json" hidden></label>
     <p class="aide centre">Les exports Structure et Données d'un programme se trouvent sur sa page.</p>`);
-  couche.querySelector('[data-f="exporter"]').onclick = () => partagerFichier(X.nomComplet(), S.contenuSauvegarde());
+  couche.querySelector('[data-f="exporter"]').onclick = () => {
+    S.get().reglages.dernierExport = new Date().toISOString();
+    S.enregistrer();
+    partagerFichier(X.nomComplet(), S.contenuSauvegarde());
+    if (!location.hash || location.hash === '#/') setTimeout(vueAccueil, 400);
+  };
   couche.querySelector('input[type=file]').onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -2107,11 +2486,39 @@ app.addEventListener('click', (ev) => {
       const pr = S.programme(d.programme);
       const sp = pr.splits.find((x) => x.id === d.split);
       const bl = d.bloc ? sp.blocs.find((x) => x.id === d.bloc) : null;
-      if (d.action === 'modele-exo') return fenetreModeleExo(pr, sp, bl, bl.exos.find((x) => x.id === d.exo));
-      if (d.action === 'modele-repos') return fenetreModeleRepos(pr, sp, bl);
-      if (d.action === 'modele-enchainer') return fenetreModeleExo(pr, sp, bl, null);
-      return fenetreModeleExo(pr, sp, null, null);
+      const cx = cxSplit(pr, sp);
+      if (d.action === 'modele-exo') return fenetreModeleExo(cx, bl, bl.exos.find((x) => x.id === d.exo));
+      if (d.action === 'modele-repos') return fenetreModeleRepos(cx, bl);
+      if (d.action === 'modele-enchainer') return ajouterAuModele(cx, bl);
+      return ajouterAuModele(cx, null);
     }
+    case 'vers-idee': {
+      const pr = S.programme(d.programme);
+      const sp = pr.splits.find((x) => x.id === d.split);
+      return fenetreVersIdee(sp.blocs.find((x) => x.id === d.bloc));
+    }
+    case 'idees': return aller('#/idees');
+    case 'ouvrir-idee': return aller(`#/idee/${d.id}`);
+    case 'nouvelle-idee': return nouvelleIdee();
+    case 'categories-idees': return fenetreCategories();
+    case 'filtre-idees': filtreIdees.cat = d.cat; return vueIdees();
+    case 'infos-idee': return fenetreInfosIdee(S.idee(d.id));
+    case 'renommer-idee': {
+      const idee = S.idee(d.id);
+      return fenetreNom('Nom de l\'idée', nomIdee(idee), 'Vide = les noms des exercices, reliés par « + ».', (n) => { idee.nom = n; S.enregistrer(); fermer(); vueIdee(idee); });
+    }
+    case 'idee-exo':
+    case 'idee-repos':
+    case 'idee-enchainer': {
+      const idee = S.idee(d.id);
+      const cx = cxIdee(idee);
+      if (d.action === 'idee-exo') return fenetreModeleExo(cx, idee, idee.exos.find((x) => x.id === d.exo));
+      if (d.action === 'idee-repos') return fenetreModeleRepos(cx, idee);
+      return ajouterAuModele(cx, idee);
+    }
+    case 'supprimer-idee':
+      if (confirmerDeux(el)) { S.supprimerIdee(d.id); toast('Idée supprimée'); aller('#/idees'); }
+      return;
     case 'supprimer-seance':
       if (confirmerDeux(el)) { const pid = S.seance(d.id)?.programmeId; S.supprimerSeance(d.id); aller(pid ? `#/p/${pid}` : '#/'); toast('Séance supprimée'); }
       return;
@@ -2175,6 +2582,7 @@ app.addEventListener('click', (ev) => {
       return vueSeance();
     }
     case 'editer-serie': return fenetreSerie(s, d.bloc, d.exo, +d.i);
+    case 'liens-exo': return ouvrirLiens(trouver(s, d.bloc, d.exo).e);
     case 'duree-bloc': return fenetreDureeBloc(s, s.blocs.find((x) => x.id === d.bloc));
     case 'editer-exo': return fenetreExo(s, d.bloc, d.exo);
     case 'ajouter-serie': {

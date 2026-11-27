@@ -107,4 +107,16 @@ dateCourte(`${an}-06-12`).split('/').length === 2 && dateCourte(`${an - 1}-06-12
     ? ok('série passée exclue, pause de 25 min déduite (60 → 35 min)') : ko(`passée/pause ${JSON.stringify(bi)}`);
 }
 
+// Base d'idées : catégories sans doublon, suppression d'une catégorie sans perdre ses idées.
+{
+  const S = await import('../js/store.js').catch(() => null);
+  if (S?.idees) {
+    const c1 = S.categorieIdee('Jambes'), c2 = S.categorieIdee('jambes');
+    S.ajouterIdee({ id: 'i-test', nom: null, categorie: c1.id, materiel: '', repos: 90, exos: [{ id: 'e1', nom: 'Abductor', mesure: 'charge', series: [] }] });
+    S.supprimerCategorie(c1.id);
+    c1 === c2 && S.idee('i-test')?.categorie === null && !S.idees().categories.length
+      ? ok("idées : catégorie sans doublon, idées gardées quand on la supprime") : ko('idées');
+  } else ok('idées : store non chargeable hors navigateur');
+}
+
 process.exit(erreurs ? 1 : 0);

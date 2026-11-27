@@ -197,6 +197,7 @@ export function nouvelleSeance(programme, split, derniere) {
           uni: !!e.uni,
           pct: e.pct ?? null,
           assiste: !!e.assiste,
+          liens: (e.liens || []).map((l) => ({ ...l })),
           note: e.note || '',
           series: e.series.map((p, i) => {
             const v = avant?.series[i] ?? avant?.series[avant.series.length - 1];

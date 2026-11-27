@@ -508,3 +508,50 @@ button.bloc-temps .crayon svg { width: 11px; height: 11px; }
 .bloc-pied button:nth-child(2) { color: var(--accent); }
 .bloc-pied button:nth-child(3) { color: var(--texte-2, #5a6270); }
 .btn-demarrer.pause .l1 { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Liens d'un exercice : une seule pastille discrète */
+.pastille-liens { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--fond); color: var(--texte-3); font-size: 11px; font-weight: 650; vertical-align: middle; }
+.pastille-liens svg { width: 13px; height: 13px; }
+.pastille-liens.inerte { margin-left: 6px; }
+.idee-texte strong .pastille-liens { margin-left: 6px; }
+.liens-edit { margin: 4px 0 10px; }
+.ligne-lien { display: grid; grid-template-columns: 38px 1fr 30px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ligne-lien input { min-width: 0; height: 38px; border: 1px solid var(--trait); border-radius: 10px; padding: 0 10px; font: inherit; font-size: 14px; background: var(--carte); }
+.type-lien { width: 38px; height: 38px; border-radius: 10px; background: var(--fond); color: var(--texte-2, #5a6270); display: grid; place-items: center; }
+.type-lien svg { width: 18px; height: 18px; }
+.liste-liens { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.ligne-lien-ouvrir { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--fond); color: var(--texte); text-decoration: none; font-weight: 600; }
+.ligne-lien-ouvrir svg { width: 20px; height: 20px; color: var(--accent); }
+.ligne-lien-ouvrir small { margin-left: auto; color: var(--texte-3); font-weight: 500; }
+
+/* Date du dernier export sous « Exporter » */
+.action-tete span .date-export { display: block; font-size: 10px; font-weight: 500; color: rgba(255, 255, 255, .82); letter-spacing: 0; margin-top: 1px; }
+
+/* Base d'idées */
+.carte-idees { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; margin: 4px 0 6px; background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); text-align: left; }
+.icone-idees { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--pale-2); color: var(--accent); flex: none; }
+.icone-idees svg { width: 20px; height: 20px; }
+.texte-idees { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.texte-idees strong { font-size: 15px; }
+.texte-idees small { font-size: 12.5px; color: var(--texte-3); }
+.recherche { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; margin: 10px 0 8px; background: var(--carte); border-radius: 12px; box-shadow: var(--ombre); color: var(--texte-3); }
+.fenetre .recherche { box-shadow: none; background: var(--fond); }
+.recherche svg { width: 18px; height: 18px; flex: none; }
+.recherche input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 15px; outline: none; }
+.choix.defile { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.choix.defile .puce { flex: none; }
+.pool.idees li { margin-bottom: 6px; }
+.idee { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--carte); border-radius: 12px; box-shadow: var(--ombre); text-align: left; }
+.fenetre .idee { box-shadow: none; background: var(--fond); }
+.idee.trop { opacity: .5; }
+.idee-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.idee-texte strong { font-size: 14.5px; font-weight: 600; }
+.idee-texte small { font-size: 12px; color: var(--texte-3); }
+.ajout-idee { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--accent); background: var(--carte); flex: none; }
+.ajout-idee svg { width: 18px; height: 18px; }
+.pioche .titre-section { margin-top: 12px; }
+.liste-cats { list-style: none; padding: 0; margin: 6px 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.liste-cats li { display: grid; grid-template-columns: 1fr 32px 32px 32px; gap: 4px; align-items: center; }
+.cat-nom { text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--fond); font-weight: 600; }
+.cat-nom small { color: var(--texte-3); font-weight: 500; margin-left: 4px; }
+.bloc-idee .bloc-titres { padding-left: 14px; }

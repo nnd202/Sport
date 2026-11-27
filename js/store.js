@@ -71,6 +71,32 @@ export function saisieSansMinutage(s, date) {
   enregistrer();
 }
 
+// --- Base d'idées d'exercices ---------------------------------------------------------
+
+export function idees() {
+  if (!etat.idees) etat.idees = { categories: [], liste: [] };
+  return etat.idees;
+}
+export const idee = (id) => idees().liste.find((i) => i.id === id);
+export function ajouterIdee(i) { idees().liste.push(i); enregistrer(); }
+export function supprimerIdee(id) { const b = idees(); b.liste = b.liste.filter((i) => i.id !== id); enregistrer(); }
+/** Catégorie existante (même nom, sans tenir compte des majuscules) ou nouvelle. */
+export function categorieIdee(nom) {
+  const b = idees();
+  const c = b.categories.find((x) => x.nom.toLowerCase() === nom.toLowerCase());
+  if (c) return c;
+  const n = { id: uid('c'), nom };
+  b.categories.push(n);
+  enregistrer();
+  return n;
+}
+export function supprimerCategorie(id) {
+  const b = idees();
+  b.categories = b.categories.filter((c) => c.id !== id);
+  b.liste.forEach((i) => { if (i.categorie === id) i.categorie = null; });
+  enregistrer();
+}
+
 // Ouvre une séance sans lancer le temps : on peut l'ajuster avant de commencer.
 export function ouvrir(programmeId, splitId) {
   const p = programme(programmeId);
@@ -209,7 +235,10 @@ export function bilanProgramme(p, jusqua = p.fin || aujourdhui()) {
 export function remplacerTout(donnees) {
   if (!donnees || !Array.isArray(donnees.programmes) || !Array.isArray(donnees.seances)) throw new Error('format');
   const { appli, exporte, ...reste } = donnees;
+  const dernierExport = etat.reglages?.dernierExport;
   etat = { version: 1, encours: null, reglages: { antiVeille: false }, ...reste };
+  // La date du dernier export concerne cet appareil : on la garde.
+  if (dernierExport) (etat.reglages ||= {}).dernierExport = dernierExport;
   if (etat.encours && !seance(etat.encours)) etat.encours = null;
   enregistrer();
 }
