@@ -27,9 +27,9 @@ export function graduations(min, max, n = 4, temps = false) {
  * Courbe d'une série dans le temps.
  * points : [{ etiquette, y, tip, creux }] ; reference : valeurs grises facultatives (même longueur).
  */
-export function courbe({ points, reference = null, format = (v) => v, hauteur = 150, zero = false, temps = false }) {
+export function courbe({ points, reference = null, format = (v) => v, hauteur = 150, zero = false, temps = false, seuils = [] }) {
   const L = 320, H = hauteur, g = 42, d = 52, h = 10, b = 22;
-  const valeurs = points.map((p) => p.y).concat(reference || []);
+  const valeurs = points.map((p) => p.y).concat(reference || [], seuils);
   let min = Math.min(...valeurs), max = Math.max(...valeurs);
   if (zero) min = Math.min(0, min);
   const t = graduations(min, max, 4, temps);
@@ -41,7 +41,9 @@ export function courbe({ points, reference = null, format = (v) => v, hauteur = 
   const grille = t.map((v) => `<line x1="${g}" x2="${L - d + 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="${GRILLE}" stroke-width="1"/>
     <text x="${g - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10.5" fill="${TEXTE}">${escSvg(format(v))}</text>`).join('');
   const ligne = (vals, couleur) => (vals.length > 1 ? `<polyline points="${vals.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="${couleur}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '');
-  const ref = reference ? ligne(reference, REPERE) : '';
+  const ref = (reference ? ligne(reference, REPERE) : '')
+    + seuils.map((v) => `<line x1="${g}" x2="${L - d + 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="${REPERE}" stroke-width="1" stroke-dasharray="3 3"/>`).join('');
+  const refPoints = reference && n > 1 ? reference.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="${r - 1}" fill="${REPERE}"/>`).join('') : '';
   const serie = ligne(points.map((p) => p.y), ACCENT);
   const points_ = points.map((p, i) => (p.creux
     ? `<circle cx="${X(i)}" cy="${Y(p.y)}" r="${r + 0.5}" fill="#fff" stroke="${ACCENT}" stroke-width="2"/>`
@@ -52,7 +54,45 @@ export function courbe({ points, reference = null, format = (v) => v, hauteur = 
   const fin = `<text x="${X(n - 1) + 8}" y="${Y(der.y) + 4}" font-size="11" font-weight="600" fill="#3f4652">${escSvg(format(der.y))}</text>`;
   const etiq = `<text x="${X(0)}" y="${H - 6}" font-size="10.5" fill="${TEXTE}" text-anchor="${n === 1 ? 'middle' : 'start'}">${escSvg(points[0].etiquette)}</text>
     ${n > 1 ? `<text x="${X(n - 1)}" y="${H - 6}" font-size="10.5" fill="${TEXTE}" text-anchor="end">${escSvg(der.etiquette)}</text>` : ''}`;
-  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${grille}${ref}${serie}${points_}${fin}${etiq}${zones}</svg>`;
+  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${grille}${ref}${refPoints}${serie}${points_}${fin}${etiq}${zones}</svg>`;
+}
+
+/**
+ * Suivi d'une blessure : intensité (0 à 10) dans le temps, avec en dessous une bande des séances
+ * (un carré par séance, à la couleur de son split ; un rond gris par activité libre).
+ * jours : nombre de jours affichés ; points : [{ j, y, tip }] ; seances : [{ j, couleur, tip, libre }] ;
+ * periode : [jDebut, jFin] (zone teintée du suivi) ; etiquettes : [{ j, texte }].
+ */
+export function suiviBlessure({ jours, points, seances, periode, etiquettes }) {
+  const L = 320, g = 30, d = 12, h = 10, hc = 112, rang = 9;
+  const parJour = new Map();
+  seances.forEach((x) => parJour.set(x.j, (parJour.get(x.j) || 0) + 1));
+  const lignes = Math.min(3, Math.max(1, ...parJour.values(), 1));
+  const yBande = h + hc + 12;
+  const H = yBande + lignes * rang + 22;
+  const X = (j) => g + ((j + 0.5) * (L - g - d)) / jours;
+  const Y = (v) => h + hc * (1 - v / 10);
+  const pas = (L - g - d) / jours;
+  const fond = `<rect x="${g + periode[0] * pas}" y="${h}" width="${Math.max(pas, (periode[1] - periode[0] + 1) * pas)}" height="${hc}" fill="#e9f4f5"/>`;
+  const grille = [0, 5, 10].map((v) => `<line x1="${g}" x2="${L - d}" y1="${Y(v)}" y2="${Y(v)}" stroke="${GRILLE}" stroke-width="1"/>
+    <text x="${g - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10.5" fill="${TEXTE}">${v}</text>`).join('');
+  const ligne = points.length > 1 ? `<polyline points="${points.map((p) => `${X(p.j)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${ACCENT}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+  const ronds = points.map((p) => `<circle cx="${X(p.j)}" cy="${Y(p.y)}" r="4" fill="${ACCENT}" stroke="#fff" stroke-width="2"/>
+    <circle cx="${X(p.j)}" cy="${Y(p.y)}" r="12" fill="transparent" data-tip="${escSvg(p.tip)}"/>`).join('');
+  const vus = new Map();
+  const carres = seances.map((x) => {
+    const k = vus.get(x.j) || 0; vus.set(x.j, k + 1);
+    if (k >= 3) return '';
+    const cy = yBande + k * rang + rang / 2;
+    const c = Math.min(7, pas - 1.5);
+    const forme = x.libre
+      ? `<circle cx="${X(x.j)}" cy="${cy}" r="${c / 2}" fill="${REPERE}"/>`
+      : `<rect x="${X(x.j) - c / 2}" y="${cy - c / 2}" width="${c}" height="${c}" rx="1.5" fill="${x.couleur}"/>`;
+    return `${forme}<rect x="${X(x.j) - Math.max(pas, 8) / 2}" y="${cy - rang / 2}" width="${Math.max(pas, 8)}" height="${rang}" fill="transparent" data-tip="${escSvg(x.tip)}"/>`;
+  }).join('');
+  const sep = `<line x1="${g}" x2="${L - d}" y1="${yBande - 5}" y2="${yBande - 5}" stroke="${GRILLE}" stroke-width="1"/>`;
+  const etiq = etiquettes.map((e, i) => `<text x="${X(e.j)}" y="${H - 5}" font-size="10.5" fill="${TEXTE}" text-anchor="${i === 0 ? 'start' : i === etiquettes.length - 1 ? 'end' : 'middle'}">${escSvg(e.texte)}</text>`).join('');
+  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${fond}${grille}${ligne}${ronds}${sep}${carres}${etiq}</svg>`;
 }
 
 /** Nuage de points : ressenti (1 à 10) en abscisse, performance en ordonnée, ligne de repère à 100 %. */

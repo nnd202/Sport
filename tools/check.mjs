@@ -119,4 +119,25 @@ dateCourte(`${an}-06-12`).split('/').length === 2 && dateCourte(`${an - 1}-06-12
   } else ok('idées : store non chargeable hors navigateur');
 }
 
+// Santé : bilan tension (3 derniers jours, matin / soir) et point de blessure du même jour remplacé.
+{
+  const S = await import('../js/store.js').catch(() => null);
+  if (S?.bilanTension) {
+    const m = (date, heure, sys, dia, pouls) => S.enregistrerTension({ id: `t${date}${heure}`, date, heure, sys, dia, pouls, contexte: [] });
+    m('2026-11-20', '07:00', 150, 95, 70); // hors des 3 derniers jours
+    m('2026-11-26', '07:10', 130, 80, 60); m('2026-11-26', '21:00', 120, 76, 64);
+    m('2026-11-27', '07:05', 126, 82, 62); m('2026-11-28', '22:00', 124, 78, 66);
+    const bi = S.bilanTension();
+    const okT = bi.jours.join() === '2026-11-26,2026-11-27,2026-11-28' && bi.global.sys === 125 && bi.global.dia === 79 && bi.matin.sys === 128 && bi.soir.sys === 122;
+    const b = { id: 'b1', nom: 'Épaule', debut: '2026-11-20', fin: null, note: '', points: [{ id: 'p1', date: '2026-11-20', intensite: 7 }] };
+    S.ajouterBlessure(b);
+    S.pointBlessure(b, { id: 'p2', date: '2026-11-22', intensite: 6 });
+    S.pointBlessure(b, { id: 'p3', date: '2026-11-22', intensite: 5 });
+    S.pointBlessure(b, { id: 'p0', date: '2026-11-18', intensite: 8 });
+    const okB = b.points.map((x) => x.intensite).join() === '8,7,5' && b.debut === '2026-11-18';
+    okT && okB ? ok('santé : moyenne des 3 derniers jours (125/79, matin 128, soir 122), point du jour remplacé, début recalé')
+      : ko(`santé ${JSON.stringify(bi)} ${b.points.map((x) => x.intensite)}`);
+  } else ok('santé : store non chargeable hors navigateur');
+}
+
 process.exit(erreurs ? 1 : 0);

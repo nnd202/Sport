@@ -28,6 +28,8 @@ const I = {
   ampoule: '<svg viewBox="0 0 24 24"><path d="M9 17.5h6M10 21h4"/><path d="M8.5 14.5a6 6 0 1 1 7 0c-.8.6-1 1.3-1 2.5h-5c0-1.2-.2-1.9-1-2.5z"/></svg>',
   haut: '<svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>',
   bas: '<svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg>',
+  coeur: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.3 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg>',
+  pansement: '<svg viewBox="0 0 24 24"><path d="M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5z" stroke-linejoin="round"/></svg>',
   passer: '<svg viewBox="0 0 24 24"><path d="M5 16c1-5 5-8 10-7l3 .5"/><path d="M15 6l3 3.5-3.5 3"/><path d="M5 19h6"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" class="plein"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6.5" y="5.5" width="4" height="13" rx="1.2" class="plein"/><rect x="13.5" y="5.5" width="4" height="13" rx="1.2" class="plein"/></svg>',
@@ -94,6 +96,10 @@ function route() {
   if (m && S.seance(m[1])) return vueRecap(S.seance(m[1]));
   if (h === '#/programmes') return vueProgrammes();
   if (h === '#/corps') return vueCorps();
+  if (h === '#/sante/tension') return vueTension();
+  if (h === '#/sante/blessures') return vueBlessures();
+  const mb = h.match(/^#\/blessure\/([^/]+)$/);
+  if (mb && S.blessure(mb[1])) return vueBlessure(S.blessure(mb[1]));
   if (h === '#/idees') return vueIdees();
   const mi = h.match(/^#\/idee\/([^/]+)$/);
   if (mi && S.idee(mi[1])) return vueIdee(S.idee(mi[1]));
@@ -192,7 +198,7 @@ function vueAccueil() {
   app.innerHTML = `
     <header class="bandeau-tete">
       <div class="bandeau-ligne"><div class="bandeau-titre"><small>${jour}</small><h1>Mes programmes</h1></div></div>
-      ${actions([['programmes', 'reglages', 'Gérer'], ['mensurations', 'regle', 'Corps'], ['salle', 'lieu', 'Salle'], ['sauvegarder', 'partage', `Exporter${texteDernierExport()}`]])}
+      ${actions([['programmes', 'reglages', 'Gérer'], ['mensurations', 'coeur', 'Santé'], ['salle', 'lieu', 'Salle'], ['sauvegarder', 'partage', `Exporter${texteDernierExport()}`]])}
     </header>
 
     ${carteIdees()}
@@ -226,6 +232,7 @@ function vuePrincipale(p) {
       ${actions([['configurer', 'reglages', 'Configurer', `data-id="${p.id}"`], ['calendrier', 'calendrier', 'Calendrier', `data-id="${p.id}"`], ['stats', 'stats', 'Stats', `data-id="${p.id}"`]])}
     </header>
 
+    ${p.statut !== 'termine' ? rappelsBlessures() : ''}
     ${p.statut === 'preparation' ? `
       <p class="aide centre">Ce programme est en préparation : construis ses splits, puis démarre-le le jour J.</p>
       <button class="btn btn-principal btn-large" data-action="basculer" data-id="${p.id}">${I.play} Démarrer ce programme</button>` : ''}
@@ -703,13 +710,7 @@ function vueCorps() {
   };
 
   app.innerHTML = `
-    <header class="bandeau-tete">
-      <div class="bandeau-ligne">
-        <button class="btn-icone sur-couleur" data-action="accueil" aria-label="Mes programmes">${I.retour}</button>
-        <div class="bandeau-titre"><small>Suivi physique</small><h1>Corps</h1></div>
-      </div>
-      ${actions([['nouvelle-mesure', 'plus', 'Nouvelle mesure'], ['points-corps', 'regle', 'Points de mesure']])}
-    </header>
+    ${enteteSante('mesures', [['nouvelle-mesure', 'plus', 'Nouvelle mesure'], ['points-corps', 'regle', 'Points de mesure']])}
 
     ${c.mesures.length ? `
       ${groupes.map((g) => {
@@ -1299,6 +1300,312 @@ function fenetreModeleRepos(cx, bloc) {
   const maj = () => { lisible.textContent = duree(num(champ.value)); };
   champ.addEventListener('input', maj);
   couche.querySelector('form').addEventListener('click', () => setTimeout(maj, 0));
+}
+
+// --- Santé : en-tête à onglets, tension, blessures ---------------------------------
+
+const ONGLETS_SANTE = [['mesures', 'Mesures'], ['tension', 'Tension'], ['blessures', 'Blessures']];
+
+function enteteSante(onglet, acts) {
+  const sous = { mesures: 'Poids et mensurations', tension: 'Automesure tensionnelle', blessures: 'Douleurs et blessures' }[onglet];
+  return `<header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="accueil" aria-label="Mes programmes">${I.retour}</button>
+        <div class="bandeau-titre"><small>${sous}</small><h1>Santé</h1></div>
+      </div>
+      <div class="onglets" role="tablist">${ONGLETS_SANTE.map(([id, n]) => `<button role="tab" aria-selected="${id === onglet}" class="${id === onglet ? 'actif' : ''}" data-action="onglet-sante" data-o="${id}">${n}${id === 'blessures' && S.blessuresActives().length ? `<i class="pastille-onglet">${S.blessuresActives().length}</i>` : ''}</button>`).join('')}</div>
+      ${acts.length ? actions(acts) : ''}
+    </header>`;
+}
+
+const aaaammjj = () => aujourdhui().replace(/-/g, '');
+const maintenantHM = () => new Date().toTimeString().slice(0, 5);
+const texteTA = (m) => (m ? `${m.sys}/${m.dia}` : '–');
+const CONTEXTES_TENSION = ['Au réveil', 'Avant le coucher', 'Après café', 'Après séance', 'Stressé', 'Au calme'];
+
+// --- Tension
+
+function vueTension() {
+  flottant.innerHTML = '';
+  const l = S.tensions();
+  const bi = S.bilanTension();
+  const parJour = [...new Set(l.map((m) => m.date))];
+  const jours30 = parJour.slice(-30).map((j) => ({ j, moy: S.moyenneTension(l.filter((m) => m.date === j)) }));
+  const ligneMesure = (m) => `<li><button class="ligne-histo tension" data-action="tension" data-id="${m.id}">
+      <span class="ta-heure">${m.heure}</span>
+      <span class="histo-texte"><strong>${texteTA(m)} <small class="unite">mmHg</small>${m.irregulier ? `<span class="etiquette alerte">${I.coeur} irrégulier</span>` : ''}</strong>
+        <small>${[m.pouls ? `pouls ${m.pouls}` : '', m.bras ? `bras ${m.bras === 'G' ? 'gauche' : 'droit'}` : '', ...(m.contexte || []), m.serie ? 'série' : ''].filter(Boolean).map(esc).join(' · ')}${m.note ? ` · <em>${esc(m.note)}</em>` : ''}</small></span>
+      <span class="chevron-droit">${I.droite}</span></button></li>`;
+  app.innerHTML = `
+    ${enteteSante('tension', [['nouvelle-tension', 'plus', 'Mesure'], ['serie-tension', 'chrono', 'Série de 3'], ...(l.length ? [['releve-tension', 'partage', 'Relevé']] : [])])}
+    ${l.length ? `
+      <div class="carte-graphe bilan-ta">
+        <p class="graphe-titre">Moyenne <small>${bi.jours.length > 1 ? `${bi.jours.length} derniers jours mesurés · ${dateCourte(bi.jours[0])} → ${dateCourte(bi.jours[bi.jours.length - 1])}` : `le ${dateCourte(bi.jours[0])}`} · ${bi.global.n} mesure${bi.global.n > 1 ? 's' : ''}</small></p>
+        <p class="ta-grand"><b>${texteTA(bi.global)}</b> mmHg${bi.global.pouls ? `<span>pouls ${bi.global.pouls}</span>` : ''}</p>
+        <div class="ta-moments">
+          <span><small>Matin</small><b>${texteTA(bi.matin)}</b>${bi.matin ? `<small>${bi.matin.n} mesure${bi.matin.n > 1 ? 's' : ''}</small>` : ''}</span>
+          <span><small>Soir</small><b>${texteTA(bi.soir)}</b>${bi.soir ? `<small>${bi.soir.n} mesure${bi.soir.n > 1 ? 's' : ''}</small>` : ''}</span>
+        </div>
+        <p class="aide">Repère en automesure : moins de 135/85. L'appli n'interprète rien : c'est à ton médecin de lire tes chiffres.</p>
+      </div>
+      ${jours30.length > 1 ? `<div class="carte-graphe">
+        <p class="graphe-titre">Moyenne par jour <small>systolique en bleu, diastolique en gris · pointillés 135 et 85</small></p>
+        ${G.courbe({ points: jours30.map(({ j, moy }) => ({ etiquette: dateCourte(j), y: moy.sys, tip: `${texteTA(moy)}${moy.pouls ? ` · pouls ${moy.pouls}` : ''}\n${dateCourte(j)} · ${moy.n} mesure${moy.n > 1 ? 's' : ''}` })), reference: jours30.map(({ moy }) => moy.dia), seuils: [135, 85], hauteur: 180 })}
+      </div>` : ''}
+      <h3 class="titre-section">Mesures</h3>
+      ${parJour.slice().reverse().map((j) => `<p class="sous-titre">${dateCourte(j, true)}</p><ul class="historique">${l.filter((m) => m.date === j).reverse().map(ligneMesure).join('')}</ul>`).join('')}`
+    : `<p class="vide">Note tes mesures de tension, avec leur contexte. Pour un contrôle, la règle des 3 : trois mesures le matin et trois le soir, trois jours de suite, assis et au calme.</p>
+       <button class="btn btn-principal btn-large" data-action="serie-tension">${I.chrono} Commencer une série de 3</button>
+       <button class="btn btn-large" data-action="nouvelle-tension">${I.plus} Une seule mesure</button>`}`;
+  window.scrollTo(0, 0);
+}
+
+/**
+ * Saisie d'une mesure. serie = { serie, k, contexte, bras, depuis } pour la règle des 3 :
+ * après chaque mesure, la suivante s'ouvre avec un compte à rebours d'une minute (indicatif).
+ */
+function fenetreTension(m, serie = null) {
+  const nouveau = !m;
+  const derniere = S.tensions().slice(-1)[0];
+  const v = m || { date: aujourdhui(), heure: maintenantHM(), contexte: serie?.contexte || [], bras: serie?.bras ?? derniere?.bras ?? '', irregulier: false };
+  ouvrirFenetre(`
+    <form class="form-tension">
+      <h2>${serie ? `Mesure ${serie.k} sur 3` : nouveau ? 'Mesure de tension' : 'Mesure du ' + dateCourte(v.date)}</h2>
+      ${serie?.depuis ? '<p class="attente" data-attente></p>' : serie ? '<p class="aide">Assis, dos appuyé, au calme depuis quelques minutes, brassard au niveau du cœur.</p>' : ''}
+      <div class="ta-champs">
+        <label class="champ"><span>Systolique</span><input name="sys" inputmode="numeric" value="${v.sys ?? ''}" autocomplete="off"></label>
+        <label class="champ"><span>Diastolique</span><input name="dia" inputmode="numeric" value="${v.dia ?? ''}" autocomplete="off"></label>
+        <label class="champ"><span>Pouls</span><input name="pouls" inputmode="numeric" value="${v.pouls ?? ''}" autocomplete="off"></label>
+      </div>
+      <label class="interrupteur"><input type="checkbox" name="irregulier" ${v.irregulier ? 'checked' : ''}><span></span>Battement irrégulier signalé</label>
+      <p class="titre-choix">Contexte</p>
+      <div class="choix" data-contexte>${CONTEXTES_TENSION.map((c) => `<button type="button" class="puce ${v.contexte?.includes(c) ? 'choisi' : ''}" data-ctx="${c}">${c}</button>`).join('')}</div>
+      <p class="titre-choix">Bras</p>
+      <div class="choix" data-groupe>
+        <input type="hidden" name="bras" value="${v.bras || ''}">
+        ${[['', 'Non précisé'], ['G', 'Gauche'], ['D', 'Droit']].map(([k, n]) => `<button type="button" class="puce ${(v.bras || '') === k ? 'choisi' : ''}" data-choix="${k}">${n}</button>`).join('')}
+      </div>
+      <label class="champ"><span>Note</span><input name="note" autocomplete="off" autocapitalize="sentences" value="${esc(v.note || '')}" placeholder="Mal dormi, après 2 cafés…"></label>
+      <div class="deux-champs">
+        <label class="champ"><span>Date</span><input type="date" name="date" value="${v.date}" max="${aujourdhui()}"></label>
+        <label class="champ"><span>Heure</span><input type="time" name="heure" value="${v.heure}"></label>
+      </div>
+      <button class="btn btn-principal btn-large">${serie && serie.k < 3 ? 'Enregistrer et passer à la suivante' : 'Enregistrer'}</button>
+      ${nouveau && !serie ? `<button type="button" class="btn btn-large" data-f="serie">${I.chrono} Faire plutôt une série de 3</button>` : ''}
+      ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer cette mesure</button></div>'}
+    </form>`, (fd, form) => {
+    const sys = Math.round(num(fd.get('sys'))), dia = Math.round(num(fd.get('dia'))), pouls = Math.round(num(fd.get('pouls')));
+    if (!(sys >= 60 && sys <= 260) || !(dia >= 30 && dia <= 160) || sys <= dia) return toast('Vérifie les valeurs : systolique puis diastolique, en mmHg');
+    const contexte = [...form.querySelectorAll('[data-ctx].choisi')].map((b) => b.dataset.ctx);
+    const mesure = {
+      // Nouvelle mesure dont l'heure n'a pas été touchée : l'heure de l'enregistrement (utile en série).
+      id: m?.id || uid('t'), date: fd.get('date') || aujourdhui(), heure: (nouveau && fd.get('heure') === v.heure ? maintenantHM() : fd.get('heure')) || maintenantHM(),
+      sys, dia, pouls: pouls >= 25 && pouls <= 240 ? pouls : null, irregulier: fd.get('irregulier') === 'on',
+      bras: fd.get('bras') || null, contexte, note: String(fd.get('note') || '').trim(), serie: m?.serie || serie?.serie || null,
+    };
+    S.enregistrerTension(mesure);
+    if (serie && serie.k < 3) return fenetreTension(null, { ...serie, k: serie.k + 1, contexte, bras: mesure.bras || '', depuis: Date.now() });
+    fermer();
+    if (serie) {
+      const moy = S.moyenneTension(S.tensions().filter((x) => x.serie === serie.serie));
+      toast(`Série terminée · moyenne ${texteTA(moy)}${moy.pouls ? ` · pouls ${moy.pouls}` : ''}`);
+    } else toast('Mesure enregistrée');
+    if (location.hash === '#/sante/tension') vueTension(); else aller('#/sante/tension');
+  });
+  const form = couche.querySelector('form');
+  form.querySelector('[data-contexte]').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ctx]'); if (b) b.classList.toggle('choisi'); });
+  const sr = form.querySelector('[data-f="serie"]');
+  if (sr) sr.onclick = () => fenetreTension(null, { serie: uid('st'), k: 1 });
+  const sp = form.querySelector('[data-f="supprimer"]');
+  if (sp) sp.onclick = () => { if (!confirmerDeux(sp)) return; S.supprimerTension(m.id); fermer(); toast('Mesure supprimée'); vueTension(); };
+  const att = form.querySelector('[data-attente]');
+  if (att) {
+    const maj = () => {
+      if (!att.isConnected) return clearInterval(t);
+      const reste = 60 - Math.floor((Date.now() - serie.depuis) / 1000);
+      att.classList.toggle('prete', reste <= 0);
+      att.innerHTML = reste > 0 ? `${I.chrono}<span>Patiente encore <b>${duree(reste)}</b>, bras au repos</span>` : `${I.check}<span>Tu peux mesurer</span>`;
+      if (reste <= 0) clearInterval(t);
+    };
+    const t = setInterval(maj, 500);
+    maj();
+  }
+}
+
+function texteReleveTension() {
+  const l = S.tensions();
+  const bi = S.bilanTension();
+  const ligne = (moy) => (moy ? `${texteTA(moy)} mmHg${moy.pouls ? ` · pouls ${moy.pouls}` : ''} (${moy.n} mesure${moy.n > 1 ? 's' : ''})` : '–');
+  let t = `Relevé d'automesure tensionnelle\nGénéré le ${dateNum(aujourdhui())}\n\n`;
+  t += `Moyenne des ${bi.jours.length} dernier${bi.jours.length > 1 ? 's' : ''} jour${bi.jours.length > 1 ? 's' : ''} mesuré${bi.jours.length > 1 ? 's' : ''} (${bi.jours.map(dateNum).join(', ')}) : ${ligne(bi.global)}\n`;
+  t += `  Matin : ${ligne(bi.matin)}\n  Soir : ${ligne(bi.soir)}\n\n`;
+  t += 'Repère en automesure : moins de 135/85 mmHg.\n\nMesures\n';
+  for (const j of [...new Set(l.map((m) => m.date))].reverse()) {
+    t += `\n${dateCourte(j, true)}\n`;
+    for (const m of l.filter((x) => x.date === j)) {
+      t += `  ${m.heure}  ${texteTA(m)}${m.pouls ? `  pouls ${m.pouls}` : ''}${m.bras ? `  bras ${m.bras === 'G' ? 'gauche' : 'droit'}` : ''}${m.irregulier ? '  [battement irrégulier]' : ''}${m.contexte?.length ? `  ${m.contexte.join(', ')}` : ''}${m.note ? `  « ${m.note} »` : ''}\n`;
+    }
+  }
+  return t;
+}
+
+// --- Blessures
+
+const dernierPoint = (b) => b.points[b.points.length - 1];
+const dureeSuivi = (b) => ecartJours(b.debut, b.fin || aujourdhui()) + 1;
+
+function rappelsBlessures() {
+  const l = S.blessuresActives();
+  if (!l.length) return '';
+  return `<div class="rappels-blessures">${l.map((b) => {
+    const der = dernierPoint(b);
+    const j = der ? joursDepuis(der.date) : null;
+    return `<button class="rappel-blessure" data-action="blessure" data-id="${b.id}">${I.pansement}
+      <span><strong>${esc(b.nom)}</strong>${der ? ` · ${der.intensite}/10` : ''}</span>
+      <small>${j == null ? '' : j === 0 ? "noté aujourd'hui" : `noté il y a ${j} j`}</small></button>`;
+  }).join('')}</div>`;
+}
+
+function vueBlessures() {
+  flottant.innerHTML = '';
+  const tout = S.blessures();
+  const actives = tout.filter((b) => !b.fin);
+  const finies = tout.filter((b) => b.fin).sort((a, b) => b.fin.localeCompare(a.fin));
+  const carte = (b) => {
+    const der = dernierPoint(b);
+    const premier = b.points[0];
+    return `<div class="carte-blessure">
+      <button class="cb-tete" data-action="blessure" data-id="${b.id}">
+        <span class="cb-texte"><strong>${esc(b.nom)}</strong>
+          <small>depuis ${dureeSuivi(b)} j${premier && der && b.points.length > 1 ? ` · ${premier.intensite} → ${der.intensite}` : der ? ` · ${der.intensite}/10` : ''}</small>
+          ${der?.note ? `<small class="exo-note">${esc(der.note)}</small>` : ''}</span>
+        ${b.points.length > 1 ? G.mini(b.points.map((x) => x.intensite)) : ''}
+        <span class="cb-val">${der ? `<b>${der.intensite}</b><small>/10</small>` : ''}</span>
+      </button>
+      <button class="cb-point" data-action="point-blessure" data-id="${b.id}">${I.plus} Point du jour</button>
+    </div>`;
+  };
+  app.innerHTML = `
+    ${enteteSante('blessures', [['nouveau-suivi', 'plus', 'Nouveau suivi']])}
+    ${tout.length ? `
+      ${actives.length ? `<h3 class="titre-section">En cours</h3>${actives.map(carte).join('')}` : '<p class="vide">Aucune douleur en cours.</p>'}
+      ${finies.length ? `<h3 class="titre-section">Terminés</h3><ul class="historique">${finies.map((b) => {
+        const pic = Math.max(...b.points.map((x) => x.intensite), 0);
+        return `<li><button class="ligne-histo" data-action="blessure" data-id="${b.id}">
+          <span class="histo-texte"><strong>${esc(b.nom)}</strong><small>${dateCourte(b.debut)} → ${dateCourte(b.fin)} · ${dureeSuivi(b)} j · pic ${pic}/10</small></span>
+          <span class="chevron-droit">${I.droite}</span></button></li>`;
+      }).join('')}</ul>` : ''}`
+    : `<p class="vide">Une douleur, une gêne, une blessure ? Crée un suivi, note son intensité de 0 à 10 quand tu veux, et termine-le quand tu n'as plus mal. Tu verras son évolution à côté de tes séances.</p>
+       <button class="btn btn-principal btn-large" data-action="nouveau-suivi">${I.plus} Nouveau suivi</button>`}`;
+  window.scrollTo(0, 0);
+}
+
+function grapheBlessure(b) {
+  const fin = b.fin || aujourdhui();
+  const d0 = ajouterJours(b.debut, -7);
+  const d1 = ecartJours(d0, fin) < 13 ? ajouterJours(d0, 13) : fin;
+  const jours = ecartJours(d0, d1) + 1;
+  const { seances, libres } = S.activiteEntre(d0, d1);
+  const points = b.points.map((x) => ({ j: ecartJours(d0, x.date), y: x.intensite, tip: `${x.intensite}/10 · ${dateCourte(x.date)}${x.note ? `\n${x.note}` : ''}` }));
+  const marques = [
+    ...seances.map((x) => ({ j: ecartJours(d0, x.date), couleur: x.couleur, tip: `${x.nom} · ${x.programmeNom}\n${dateCourte(x.date)} · ${kg(Math.round(bilan(x).tonnage))} kg` })),
+    ...libres.map((x) => ({ j: ecartJours(d0, x.date), libre: true, tip: `${x.nom}\n${dateCourte(x.date)} · activité libre` })),
+  ];
+  const etiquettes = [{ j: 0, texte: dateCourte(d0) }, ...(ecartJours(d0, b.debut) > 3 && ecartJours(b.debut, d1) > 3 ? [{ j: ecartJours(d0, b.debut), texte: 'début' }] : []), { j: jours - 1, texte: b.fin ? dateCourte(d1) : "aujourd'hui" }];
+  const legende = new Map();
+  const plusieurs = new Set(seances.map((x) => x.programmeId)).size > 1;
+  seances.forEach((x) => legende.set(`${x.programmeId}|${x.splitId}`, { couleur: x.couleur, nom: plusieurs ? `${x.programmeNom} · ${x.nom}` : x.nom }));
+  return `${G.suiviBlessure({ jours, points, seances: marques, periode: [ecartJours(d0, b.debut), ecartJours(d0, fin)], etiquettes })}
+    ${legende.size || libres.length ? `<p class="legende-splits">${[...legende.values()].map((x) => `<span><i style="--c:${x.couleur}"></i>${esc(x.nom)}</span>`).join('')}${libres.length ? '<span><i class="libre"></i>Activité libre</span>' : ''}</p>` : '<p class="aide">Aucune séance sur cette période.</p>'}`;
+}
+
+function vueBlessure(b) {
+  flottant.innerHTML = '';
+  const pic = Math.max(...b.points.map((x) => x.intensite), 0);
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="onglet-sante" data-o="blessures" aria-label="Retour">${I.retour}</button>
+        <button class="bandeau-titre titre-modifiable" data-action="modifier-blessure" data-id="${b.id}">
+          <small>${b.fin ? `Terminé · ${dureeSuivi(b)} j` : `En cours depuis ${dureeSuivi(b)} j`}${b.points.length ? ` · pic ${pic}/10` : ''}</small>
+          <h1>${esc(b.nom)} <span class="crayon">${I.crayon}</span></h1></button>
+      </div>
+      ${actions(b.fin ? [['rouvrir-blessure', 'pansement', 'Rouvrir', `data-id="${b.id}"`]]
+        : [['point-blessure', 'plus', 'Point du jour', `data-id="${b.id}"`], ['terminer-blessure', 'check', "Je n'ai plus mal", `data-id="${b.id}"`]])}
+    </header>
+    ${b.note ? `<p class="note-seance">${esc(b.note)}</p>` : ''}
+    <div class="carte-graphe">
+      <p class="graphe-titre">Intensité et séances <small>${dateCourte(b.debut)} → ${b.fin ? dateCourte(b.fin) : "aujourd'hui"}</small></p>
+      ${grapheBlessure(b)}
+    </div>
+    <h3 class="titre-section">Points</h3>
+    <ul class="historique">${b.points.slice().reverse().map((x) => `<li><button class="ligne-histo" data-action="editer-point" data-id="${b.id}" data-point="${x.id}">
+      <span class="intensite" style="--i:${x.intensite}"><b>${x.intensite}</b></span>
+      <span class="histo-texte"><strong>${dateCourte(x.date)}</strong><small>${x.note ? esc(x.note) : 'sans note'}</small></span>
+      <span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>
+    <div class="pied"><button class="lien danger" data-action="supprimer-blessure" data-id="${b.id}">Supprimer ce suivi</button></div>`;
+  window.scrollTo(0, 0);
+}
+
+const pucesIntensite = (v) => `<div class="choix intensites" data-groupe>
+    <input type="hidden" name="intensite" value="${v ?? ''}">
+    ${Array.from({ length: 11 }, (_, i) => `<button type="button" class="puce ${v === i ? 'choisi' : ''}" data-choix="${i}">${i}</button>`).join('')}
+  </div>
+  <p class="aide intensite-aide"><span>0 aucune douleur</span><span>10 insupportable</span></p>`;
+
+function fenetreBlessure(b) {
+  const nouveau = !b;
+  ouvrirFenetre(`
+    <form>
+      <h2>${nouveau ? 'Nouveau suivi' : 'Modifier le suivi'}</h2>
+      <label class="champ"><span>Quoi ?</span><input name="nom" autocomplete="off" autocapitalize="sentences" value="${esc(b?.nom || '')}" placeholder="Épaule droite, genou gauche, lombaires…" required></label>
+      ${nouveau ? `<p class="titre-choix">Intensité aujourd'hui</p>${pucesIntensite(null)}
+        <label class="champ"><span>Depuis le</span><input type="date" name="date" value="${aujourdhui()}" max="${aujourdhui()}"></label>` : ''}
+      <label class="champ"><span>Note <small>facultatif</small></span><textarea name="note" rows="2" placeholder="Quand ça tire, ce qui soulage, ce qu'a dit le kiné…">${esc(b?.note || '')}</textarea></label>
+      <button class="btn btn-principal btn-large">${nouveau ? 'Commencer le suivi' : 'Enregistrer'}</button>
+    </form>`, (fd) => {
+    const nom = majuscule(fd.get('nom'));
+    if (!nom) return toast('Donne un nom au suivi');
+    if (!nouveau) { b.nom = nom; b.note = String(fd.get('note') || '').trim(); S.enregistrer(); fermer(); return vueBlessure(b); }
+    const i = fd.get('intensite');
+    if (i === '' || i == null) return toast("Choisis l'intensité, de 0 à 10");
+    const date = fd.get('date') || aujourdhui();
+    const nb = { id: uid('bl'), nom, debut: date, fin: null, note: String(fd.get('note') || '').trim(), points: [{ id: uid('pt'), date, intensite: +i, note: '' }] };
+    S.ajouterBlessure(nb);
+    fermer(); aller(`#/blessure/${nb.id}`);
+  });
+}
+
+function fenetrePointBlessure(b, point) {
+  const nouveau = !point;
+  const du = point?.date || aujourdhui();
+  const existant = nouveau ? b.points.find((x) => x.date === du) : null;
+  const v = point || existant || { date: du, intensite: dernierPoint(b)?.intensite ?? null, note: '' };
+  ouvrirFenetre(`
+    <form>
+      <h2>${esc(b.nom)}</h2>
+      ${existant ? '<p class="aide">Un point existe déjà aujourd\'hui : il sera remplacé.</p>' : ''}
+      <p class="titre-choix">Intensité</p>
+      ${pucesIntensite(v.intensite)}
+      <label class="champ"><span>Note <small>facultatif</small></span><input name="note" autocomplete="off" autocapitalize="sentences" value="${esc(v.note || '')}" placeholder="Mieux après l'échauffement, tire en fin de séance…"></label>
+      <label class="champ"><span>Date</span><input type="date" name="date" value="${v.date}" max="${aujourdhui()}"></label>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+      ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer ce point</button></div>'}
+    </form>`, (fd) => {
+    const i = fd.get('intensite');
+    if (i === '' || i == null) return toast("Choisis l'intensité, de 0 à 10");
+    S.pointBlessure(b, { id: point?.id || existant?.id || uid('pt'), date: fd.get('date') || aujourdhui(), intensite: +i, note: String(fd.get('note') || '').trim() });
+    fermer(); toast('Point noté');
+    if (location.hash === `#/blessure/${b.id}`) vueBlessure(b); else route();
+  });
+  const sp = couche.querySelector('[data-f="supprimer"]');
+  if (sp) sp.onclick = () => {
+    if (!confirmerDeux(sp)) return;
+    if (b.points.length <= 1) return toast('Un suivi garde au moins un point : supprime plutôt le suivi');
+    b.points = b.points.filter((x) => x.id !== point.id);
+    b.debut = b.points[0].date;
+    S.enregistrer(); fermer(); vueBlessure(b);
+  };
 }
 
 // --- Base d'idées d'exercices -----------------------------------------------------
@@ -2443,6 +2750,21 @@ app.addEventListener('click', (ev) => {
       return aller(`#/p/${pr.id}`);
     }
     case 'mensurations': return aller('#/corps');
+    case 'onglet-sante': return aller(d.o === 'mesures' ? '#/corps' : `#/sante/${d.o}`);
+    case 'nouvelle-tension': return fenetreTension(null);
+    case 'serie-tension': return fenetreTension(null, { serie: uid('st'), k: 1 });
+    case 'tension': return fenetreTension(S.sante().tension.find((m) => m.id === d.id));
+    case 'releve-tension': return partagerFichier(`${aaaammjj()} - Relevé tension.txt`, texteReleveTension());
+    case 'nouveau-suivi': return fenetreBlessure(null);
+    case 'blessure': return aller(`#/blessure/${d.id}`);
+    case 'point-blessure': return fenetrePointBlessure(S.blessure(d.id), null);
+    case 'editer-point': { const b = S.blessure(d.id); return fenetrePointBlessure(b, b.points.find((x) => x.id === d.point)); }
+    case 'modifier-blessure': return fenetreBlessure(S.blessure(d.id));
+    case 'terminer-blessure': { const b = S.blessure(d.id); b.fin = aujourdhui(); S.enregistrer(); toast('Suivi terminé : bonne nouvelle !'); return vueBlessure(b); }
+    case 'rouvrir-blessure': { const b = S.blessure(d.id); delete b.fin; S.enregistrer(); toast('Suivi rouvert'); return vueBlessure(b); }
+    case 'supprimer-blessure':
+      if (confirmerDeux(el)) { S.supprimerBlessure(d.id); toast('Suivi supprimé'); aller('#/sante/blessures'); }
+      return;
     case 'nouvelle-mesure': return fenetreMesure(null);
     case 'mesure': return fenetreMesure(S.corps().mesures.find((m) => m.id === d.id));
     case 'points-corps': return fenetrePoints();

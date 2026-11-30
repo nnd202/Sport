@@ -71,6 +71,70 @@ export function saisieSansMinutage(s, date) {
   enregistrer();
 }
 
+// --- Santé : tension et suivis de blessures ---------------------------------------------
+// tension : [{ id, date, heure, sys, dia, pouls, irregulier, bras, contexte: [], note, serie }]
+// blessures : [{ id, nom, debut, fin, note, points: [{ id, date, intensite, note }] }]
+
+export function sante() {
+  if (!etat.sante) etat.sante = { tension: [], blessures: [] };
+  etat.sante.tension ||= []; etat.sante.blessures ||= [];
+  return etat.sante;
+}
+const cleTension = (m) => m.date + m.heure;
+export function tensions() { return sante().tension.slice().sort((a, b) => cleTension(a).localeCompare(cleTension(b))); }
+export function enregistrerTension(m) {
+  const l = sante().tension;
+  const i = l.findIndex((x) => x.id === m.id);
+  if (i >= 0) l[i] = m; else l.push(m);
+  enregistrer();
+}
+export function supprimerTension(id) { const sa = sante(); sa.tension = sa.tension.filter((x) => x.id !== id); enregistrer(); }
+
+/** Moment de la mesure : matin avant midi, soir à partir de 17 h, sinon journée. */
+export const momentTension = (m) => (m.heure < '12:00' ? 'matin' : m.heure >= '17:00' ? 'soir' : 'journee');
+
+/** Moyenne d'une liste de mesures (null si vide). */
+export function moyenneTension(l) {
+  if (!l.length) return null;
+  const moy = (k) => { const v = l.map((x) => x[k]).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  return { sys: moy('sys'), dia: moy('dia'), pouls: moy('pouls'), n: l.length };
+}
+
+/** Bilan des 3 derniers jours mesurés (règle des 3) : global, matin, soir. */
+export function bilanTension(nbJours = 3) {
+  const l = tensions();
+  const jours = [...new Set(l.map((m) => m.date))].slice(-nbJours);
+  const dans = l.filter((m) => jours.includes(m.date));
+  return {
+    jours,
+    global: moyenneTension(dans),
+    matin: moyenneTension(dans.filter((m) => momentTension(m) === 'matin')),
+    soir: moyenneTension(dans.filter((m) => momentTension(m) === 'soir')),
+  };
+}
+
+export const blessures = () => sante().blessures;
+export const blessure = (id) => blessures().find((b) => b.id === id);
+export const blessuresActives = () => blessures().filter((b) => !b.fin);
+export function ajouterBlessure(b) { blessures().push(b); enregistrer(); }
+export function supprimerBlessure(id) { const sa = sante(); sa.blessures = sa.blessures.filter((b) => b.id !== id); enregistrer(); }
+/** Point d'un jour : remplace celui du même jour s'il existe. */
+export function pointBlessure(b, point) {
+  b.points = b.points.filter((x) => x.id !== point.id && x.date !== point.date);
+  b.points.push(point);
+  b.points.sort((x, y) => x.date.localeCompare(y.date));
+  if (point.date < b.debut) b.debut = point.date;
+  enregistrer();
+}
+
+/** Toutes les séances terminées et activités libres entre deux dates, tous programmes confondus. */
+export function activiteEntre(de, a) {
+  const seances = etat.programmes.flatMap((p) => seancesDe(p.id).map((s) => ({ ...s, programmeNom: p.nom })))
+    .filter((s) => s.date >= de && s.date <= a);
+  const libres = activitesListe().filter((x) => x.date >= de && x.date <= a);
+  return { seances, libres };
+}
+
 // --- Base d'idées d'exercices ---------------------------------------------------------
 
 export function idees() {
