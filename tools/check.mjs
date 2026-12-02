@@ -140,4 +140,18 @@ dateCourte(`${an}-06-12`).split('/').length === 2 && dateCourte(`${an - 1}-06-12
   } else ok('santé : store non chargeable hors navigateur');
 }
 
+// Guide des nutriments : chaque source a une teneur ou une précision, chaque renvoi existe, chaque fiche a un besoin.
+{
+  const N = await import('../js/nutriments.js');
+  const pb = [];
+  for (const n of N.NUTRIMENTS) {
+    if (!N.famille(n.famille)) pb.push(`${n.id} famille`);
+    if (n.besoin.valeur == null && !n.besoin.texte) pb.push(`${n.id} besoin`);
+    for (const [a, , apport, precision] of n.sources) if (apport == null && !precision) pb.push(`${n.id} ${a}`);
+    for (const v of n.voir || []) if (!N.nutriment(v)) pb.push(`${n.id} voir ${v}`);
+    for (const r of n.roles) if (!N.ROLES[r]) pb.push(`${n.id} rôle ${r}`);
+  }
+  pb.length ? ko(`nutriments : ${pb.join(', ')}`) : ok(`nutriments : ${N.NUTRIMENTS.length} fiches cohérentes, ${N.parAliment().size} aliments indexés`);
+}
+
 process.exit(erreurs ? 1 : 0);

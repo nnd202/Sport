@@ -610,3 +610,66 @@ button.bloc-temps .crayon svg { width: 11px; height: 11px; }
 .legende-splits span { display: inline-flex; align-items: center; gap: 5px; }
 .legende-splits i { width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
 .legende-splits i.libre { border-radius: 50%; background: #a3aab3; }
+
+/* Accueil : Nutrition et Mes idées côte à côte */
+.cartes-accueil { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 6px; }
+.cartes-accueil .carte-idees { margin: 0; padding: 10px; gap: 9px; }
+.cartes-accueil .icone-idees { width: 32px; height: 32px; }
+.cartes-accueil .texte-idees strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cartes-accueil .texte-idees small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cartes-accueil .chevron-droit { display: none; }
+.carte-nutrition .icone-idees { color: #4c9a62; background: #e7f3ea; }
+
+/* Nutrition : tuiles façon tableau périodique */
+.grille-nut { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 6px; }
+.tuile-nut { position: relative; aspect-ratio: 1; border-radius: 14px; padding: 6px 4px 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 16%, #fff), color-mix(in srgb, var(--c) 30%, #fff));
+  border: 1px solid color-mix(in srgb, var(--c) 35%, #fff); box-shadow: 0 1px 2px rgba(30, 50, 60, .06); color: color-mix(in srgb, var(--c) 75%, #1d2630); min-width: 0; }
+.tn-haut { position: absolute; top: 5px; left: 7px; font-size: 9.5px; font-weight: 600; opacity: .75; }
+.tn-symbole { font-size: 25px; font-weight: 750; letter-spacing: -.5px; line-height: 1.1; }
+.tn-nom { font-size: 10px; font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.tuile-nut.grande { width: 92px; flex: none; border-radius: 18px; }
+.tuile-nut.grande .tn-symbole { font-size: 36px; }
+.tuile-nut.grande .tn-nom { font-size: 11px; }
+.fiche-tete { display: flex; gap: 14px; align-items: center; background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 12px; margin: 4px 0 8px; }
+.ft-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ft-alias { color: var(--texte-3); font-size: 12.5px; font-style: italic; }
+.ft-besoin { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; color: var(--texte-2); }
+.ft-besoin b { font-size: 26px; color: var(--texte); letter-spacing: -.3px; }
+.ft-besoin span { font-size: 13px; color: var(--texte-3); }
+.ft-besoin .ft-besoin-texte { font-size: 14.5px; font-weight: 600; color: var(--texte); }
+.badge-ref { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--c) 18%, #fff); color: color-mix(in srgb, var(--c) 80%, #1d2630); margin-left: 4px; }
+.ft-note { font-size: 12px; color: var(--texte-3); line-height: 1.35; }
+.ft-limite { display: flex; gap: 5px; align-items: flex-start; font-size: 12px; color: #b5673a; line-height: 1.35; }
+.ft-limite svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.roles-nut { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 2px 10px; }
+.roles-nut .etiquette { background: color-mix(in srgb, var(--c) 15%, #fff); color: color-mix(in srgb, var(--c) 80%, #1d2630); }
+.carte-texte { background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 12px 14px; margin-bottom: 10px; }
+.carte-texte > p:last-child { margin: 4px 0 0; line-height: 1.5; font-size: 14.5px; }
+.carte-texte.attention { border-left: 4px solid var(--c); }
+.sources-nut { list-style: none; padding: 0; margin: 6px 0 0; }
+.source-nut { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--trait); }
+.source-nut:first-child { border-top: 0; }
+.sn-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sn-texte strong { font-size: 14px; font-weight: 600; }
+.sn-texte small { font-size: 12px; color: var(--texte-3); }
+.sn-val { flex: none; width: 118px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12.5px; color: var(--texte-3); }
+.sn-val b { font-size: 15px; color: var(--texte); font-variant-numeric: tabular-nums; }
+.sn-val em { font-size: 12px; text-align: right; }
+.sn-val small { font-size: 11px; }
+.jauge { width: 100%; height: 5px; border-radius: 3px; background: var(--fond); overflow: hidden; }
+.jauge i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.nav-fiches { display: flex; justify-content: space-between; gap: 8px; margin: 14px 0 4px; }
+.nav-fiches button { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--accent); padding: 8px 4px; }
+.nav-fiches svg { width: 16px; height: 16px; }
+.note-sources { font-size: 11.5px; margin-top: 12px; }
+.carte-aliment { background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 10px 12px; margin-bottom: 8px; }
+.carte-aliment p { margin: 0 0 8px; }
+.aliment-nuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.aliment-nut { display: flex; align-items: center; gap: 7px; padding: 5px 9px 5px 5px; border-radius: 10px; background: color-mix(in srgb, var(--c) 12%, #fff); }
+.aliment-nut b { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 12.5px; background: color-mix(in srgb, var(--c) 28%, #fff); color: color-mix(in srgb, var(--c) 80%, #1d2630); }
+.aliment-nut span { display: flex; flex-direction: column; font-size: 12.5px; font-weight: 600; text-align: left; }
+.aliment-nut small { font-size: 10.5px; font-weight: 500; color: var(--texte-3); }
+.cartes-accueil > * { min-width: 0; }
+.sn-qte { white-space: nowrap; }
+.tuile-nut.grande .tn-nom { display: none; }
