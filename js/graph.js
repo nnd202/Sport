@@ -58,6 +58,32 @@ export function courbe({ points, reference = null, format = (v) => v, hauteur = 
 }
 
 /**
+ * Ressenti au fil des séances : une séance par point (deux séances le même jour = deux points),
+ * ligne pleine pour les séances de split, tendance (moyenne glissante sur 5 séances) en pointillés,
+ * activités libres en ronds gris hors de la ligne. items : [{ y, libre, tip }] dans l'ordre chronologique.
+ */
+export function ressenti(items, { fenetre = 5 } = {}) {
+  const L = 320, H = 170, g = 26, d = 12, h = 10, b = 24;
+  const n = items.length;
+  const X = (i) => (n === 1 ? (g + L - d) / 2 : g + (i * (L - g - d)) / (n - 1));
+  const Y = (v) => h + (H - h - b) * (1 - v / 10);
+  const grille = [0, 5, 10].map((v) => `<line x1="${g}" x2="${L - d}" y1="${Y(v)}" y2="${Y(v)}" stroke="${GRILLE}" stroke-width="1"/>
+    <text x="${g - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10.5" fill="${TEXTE}">${v}</text>`).join('');
+  const seances = items.map((x, i) => ({ ...x, i })).filter((x) => !x.libre);
+  const ligne = seances.length > 1 ? `<polyline points="${seances.map((x) => `${X(x.i)},${Y(x.y)}`).join(' ')}" fill="none" stroke="${ACCENT}" stroke-width="1.6" stroke-opacity=".55" stroke-linejoin="round"/>` : '';
+  const tendance = seances.map((x, k) => {
+    const l = seances.slice(Math.max(0, k - fenetre + 1), k + 1);
+    return { i: x.i, y: l.reduce((a, c) => a + c.y, 0) / l.length };
+  });
+  const trait = tendance.length > 2 ? `<polyline points="${tendance.map((x) => `${X(x.i)},${Y(x.y)}`).join(' ')}" fill="none" stroke="${ACCENT}" stroke-width="2.6" stroke-dasharray="1 0" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>` : '';
+  const points = items.map((x, i) => `<circle cx="${X(i)}" cy="${Y(x.y)}" r="${x.libre ? 4 : 3.5}" fill="${x.libre ? REPERE : '#fff'}" stroke="${x.libre ? '#fff' : ACCENT}" stroke-width="2"/>
+    <circle cx="${X(i)}" cy="${Y(x.y)}" r="12" fill="transparent" data-tip="${escSvg(x.tip)}"/>`).join('');
+  const etiq = n > 1 ? `<text x="${g}" y="${H - 6}" font-size="10.5" fill="${TEXTE}">${escSvg(items[0].etiquette || '')}</text>
+    <text x="${L - d}" y="${H - 6}" font-size="10.5" fill="${TEXTE}" text-anchor="end">${escSvg(items[n - 1].etiquette || '')}</text>` : '';
+  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${grille}${ligne}${trait}${points}${etiq}</svg>`;
+}
+
+/**
  * Suivi d'une blessure : intensité (0 à 10) dans le temps, avec en dessous une bande des séances
  * (un carré par séance, à la couleur de son split ; un rond gris par activité libre).
  * jours : nombre de jours affichés ; points : [{ j, y, tip }] ; seances : [{ j, couleur, tip, libre }] ;

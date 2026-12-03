@@ -135,12 +135,70 @@ export function activiteEntre(de, a) {
   return { seances, libres };
 }
 
+// --- Muscles : liste centrale ---------------------------------------------------------------
+// Les exercices ne gardent que des identifiants : renommer un muscle le change partout.
+
+const MUSCLES_DEFAUT = ['Pectoraux', 'Dorsaux', 'Haut du dos', 'Trapèzes', 'Deltoïdes avant', 'Deltoïdes latéraux', 'Deltoïdes arrière',
+  'Biceps', 'Triceps', 'Avant-bras', 'Abdominaux', 'Obliques', 'Lombaires', 'Fessiers', 'Quadriceps', 'Ischio-jambiers',
+  'Adducteurs', 'Abducteurs', 'Mollets', 'Tibial', 'Coiffe des rotateurs'];
+
+export function muscles() {
+  if (!etat.muscles) { etat.muscles = MUSCLES_DEFAUT.map((nom) => ({ id: uid('m'), nom })); enregistrer(); }
+  return etat.muscles;
+}
+export const muscle = (id) => muscles().find((m) => m.id === id);
+export function ajouterMuscle(nom) {
+  const l = muscles();
+  const ex = l.find((m) => m.nom.toLowerCase() === nom.toLowerCase());
+  if (ex) return ex;
+  const m = { id: uid('m'), nom };
+  l.push(m); enregistrer();
+  return m;
+}
+
+/** Tous les exercices de l'état : modèles des splits, séances (en cours comprise), base d'exos. */
+export function tousLesExos() {
+  const l = [];
+  for (const p of etat.programmes) for (const sp of p.splits) for (const b of sp.blocs) l.push(...b.exos);
+  for (const s of [...etat.seances, etat.encours, etat.edition].filter(Boolean)) for (const b of s.blocs) l.push(...b.exos);
+  for (const i of idees().liste) l.push(...i.exos);
+  return l;
+}
+
+export function supprimerMuscle(id) {
+  etat.muscles = muscles().filter((m) => m.id !== id);
+  for (const e of tousLesExos()) if (e.muscles) {
+    e.muscles.p = (e.muscles.p || []).filter((x) => x !== id);
+    e.muscles.s = (e.muscles.s || []).filter((x) => x !== id);
+    if (!e.muscles.p.length && !e.muscles.s.length) delete e.muscles;
+  }
+  enregistrer();
+}
+
+/** Exercices de modèle (splits, base d'exos) portant le même nom, sauf celui-ci. */
+export function homonymes(exo) {
+  const cle = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const l = [];
+  for (const p of etat.programmes) for (const sp of p.splits) for (const b of sp.blocs) l.push(...b.exos);
+  for (const i of idees().liste) l.push(...i.exos);
+  return l.filter((e) => e !== exo && e.id !== exo.id && cle(e.nom) === cle(exo.nom));
+}
+
 // --- Base d'idées d'exercices ---------------------------------------------------------
 
 export function idees() {
   if (!etat.idees) etat.idees = { categories: [], liste: [] };
+  etat.idees.notes ||= [];
   return etat.idees;
 }
+export const noteExo = (id) => idees().notes.find((n) => n.id === id);
+export function enregistrerNote(n) {
+  const l = idees().notes;
+  const i = l.findIndex((x) => x.id === n.id);
+  if (i >= 0) l[i] = n; else l.unshift(n);
+  enregistrer();
+}
+export function supprimerNote(id) { const b = idees(); b.notes = b.notes.filter((n) => n.id !== id); enregistrer(); }
 export const idee = (id) => idees().liste.find((i) => i.id === id);
 export function ajouterIdee(i) { idees().liste.push(i); enregistrer(); }
 export function supprimerIdee(id) { const b = idees(); b.liste = b.liste.filter((i) => i.id !== id); enregistrer(); }

@@ -154,4 +154,17 @@ dateCourte(`${an}-06-12`).split('/').length === 2 && dateCourte(`${an - 1}-06-12
   pb.length ? ko(`nutriments : ${pb.join(', ')}`) : ok(`nutriments : ${N.NUTRIMENTS.length} fiches cohérentes, ${N.parAliment().size} aliments indexés`);
 }
 
+// Séries : unilatéral ×2, échauffement et cardio exclus ; décompte par muscle principal / secondaire.
+{
+  const C = await import('../js/calc.js');
+  const se = (n) => Array.from({ length: n }, () => ({ fait: true }));
+  const abdos = { mesure: 'pdc', series: se(3), muscles: { p: ['abdos'] } };
+  const lomb = { mesure: 'pdc', uni: true, series: se(3), muscles: { p: ['lomb'], s: ['fess'] } };
+  const echauf = { mesure: 'echauffement', series: se(1) };
+  const cardio = { mesure: 'cardio', series: se(2) };
+  const r = C.seriesParMuscle([abdos, lomb, echauf, cardio, { mesure: 'charge', series: se(2) }]);
+  const okT = C.seriesExo(abdos) + C.seriesExo(lomb) === 9 && r.total === 11 && r.parMuscle.get('lomb').p === 6 && r.parMuscle.get('fess').s === 6 && r.sansMuscle === 2;
+  okT ? ok('séries : 3 abdos + 3 banc lombaire unilatéral = 9 ; échauffement et cardio exclus ; principal / secondaire') : ko(`séries ${JSON.stringify([...r.parMuscle])}`);
+}
+
 process.exit(erreurs ? 1 : 0);

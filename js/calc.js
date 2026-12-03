@@ -83,6 +83,39 @@ export function pauseEntre(s, de, a) {
   return t;
 }
 
+// --- Séries et muscles ---------------------------------------------------------------
+// Une série « compte » pour la charge, le poids du corps et le temps (pas l'échauffement ni le cardio).
+// Unilatéral : chaque côté compte, donc ×2. Muscles : { p: [ids principaux], s: [ids secondaires] }.
+
+export const compteSeries = (e) => e.mesure === 'charge' || e.mesure === 'pdc' || e.mesure === 'temps';
+export const copieMuscles = (m) => (m && (m.p?.length || m.s?.length) ? { p: [...(m.p || [])], s: [...(m.s || [])] } : undefined);
+
+/** Nombre de séries d'un exercice (unilatéral ×2) ; faites = seulement les séries cochées. */
+export function seriesExo(e, faites = false) {
+  if (!compteSeries(e)) return 0;
+  const n = faites ? e.series.filter((x) => x.fait).length : e.series.filter((x) => !x.saute).length;
+  return n * (e.uni ? 2 : 1);
+}
+
+/**
+ * Séries par muscle pour une liste d'exercices. musclesDe(e) permet de retrouver les muscles
+ * d'un exercice de séance dans son modèle. Retour : { total, parMuscle: Map(id → { p, s }), sansMuscle }.
+ */
+export function seriesParMuscle(exos, { faites = false, musclesDe = (e) => e.muscles } = {}) {
+  const parMuscle = new Map();
+  let total = 0, sansMuscle = 0;
+  for (const e of exos) {
+    const n = seriesExo(e, faites);
+    if (!n) continue;
+    total += n;
+    const m = musclesDe(e) || {};
+    if (!m.p?.length && !m.s?.length) sansMuscle += n;
+    for (const id of m.p || []) { const v = parMuscle.get(id) || { p: 0, s: 0 }; v.p += n; parMuscle.set(id, v); }
+    for (const id of m.s || []) { const v = parMuscle.get(id) || { p: 0, s: 0 }; v.s += n; parMuscle.set(id, v); }
+  }
+  return { total, parMuscle, sansMuscle };
+}
+
 // Poids du corps à une date (dernière pesée au plus tard ce jour-là), fourni par le stockage.
 let poidsAu = () => null;
 export function definirPoids(fn) { poidsAu = fn; }
@@ -198,6 +231,7 @@ export function nouvelleSeance(programme, split, derniere) {
           pct: e.pct ?? null,
           assiste: !!e.assiste,
           liens: (e.liens || []).map((l) => ({ ...l })),
+          muscles: copieMuscles(e.muscles),
           note: e.note || '',
           series: e.series.map((p, i) => {
             const v = avant?.series[i] ?? avant?.series[avant.series.length - 1];

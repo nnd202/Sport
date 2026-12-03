@@ -1,6 +1,6 @@
 // Interface de Sport : accueil, séance, récap, chrono, fenêtres de saisie.
 import * as S from './store.js';
-import { uid, duree, dureeSeance, dateCourte, dateNum, kg, texteSerie, bilan, MESURES, aujourdhui, enKg, volumeSerie, accepteDegressif, enPause, pauseEntre, signeLest } from './calc.js';
+import { uid, duree, dureeSeance, dateCourte, dateNum, kg, texteSerie, bilan, MESURES, aujourdhui, enKg, volumeSerie, accepteDegressif, enPause, pauseEntre, signeLest, seriesExo, seriesParMuscle, copieMuscles } from './calc.js';
 import { COULEURS_SPLITS } from './demo.js';
 import * as X from './export.js';
 import * as ST from './stats.js';
@@ -262,7 +262,7 @@ function vuePrincipale(p) {
             <span class="poignee" data-glisser aria-label="Déplacer">${I.poignee}</span>
             <span class="split-texte">
               <strong>${esc(sp.nom)}</strong>
-              <small>${der ? `${dateCourte(der.date)} · ${j === 0 ? "aujourd'hui" : `il y a ${j} j`}` : 'Pas encore fait'}</small>
+              <small>${der ? `${dateCourte(der.date)} · ${j === 0 ? "aujourd'hui" : `il y a ${j} j`}` : 'Pas encore fait'}${(() => { const n = sp.blocs.flatMap((b) => b.exos).reduce((t, e) => t + seriesExo(e), 0); return n ? ` · ${n} séries` : ''; })()}</small>
               ${sp.prevu ? `<small class="prevu-split">${I.calendrier}prévu ${dateCourte(sp.prevu)}${(() => { const e = -joursDepuis(sp.prevu); return e === 0 ? ", aujourd'hui" : e === 1 ? ', demain' : e > 1 ? `, dans ${e} j` : `, il y a ${-e} j`; })()}</small>` : ''}
             </span>
             ${actif ? `<button class="btn btn-petit" data-action="ouvrir" data-split="${sp.id}">Ouvrir</button>` : ''}
@@ -270,6 +270,8 @@ function vuePrincipale(p) {
         }).join('')}
       </ul>` : ''}
 
+    ${p.splits.some((sp) => sp.blocs.length) ? `<details class="tour-splits"><summary>Séries par muscle <small>un tour de tes ${p.splits.length} splits</small><span class="chevron-droit">${I.bas}</span></summary>
+      ${blocVolume(p.splits.flatMap((sp) => sp.blocs.flatMap((b) => b.exos)))}</details>` : ''}
     ${p.debut ? `
       <div class="titre-ligne"><h3 class="titre-section">Séances et activités</h3>
         ${actif ? `<button class="lien petit" data-action="activite">${I.plus} Activité libre</button>` : ''}</div>
@@ -341,14 +343,41 @@ function vueStats(p) {
     ${ponctuels.length ? `<p class="sous-titre">Ponctuels <small>ajoutés « en plus » en séance</small></p>
       <ul class="couloirs">${ponctuels.map((x) => `<li class="ligne-couloir statique"><span class="lc-nom"><strong>${esc(x.nom)}</strong><small>${dateCourte(x.date)} · ${esc(x.texte)}</small></span><span class="lc-val"><b>${fmtVolume(x.volume, x.unite)}</b></span></li>`).join('')}</ul>` : ''}
 
-    <h3 class="titre-section">Ressenti et performance</h3>
-    ${rp.points.length >= 3 ? `
-      <div class="carte-graphe">
-        <p class="graphe-titre">Chaque séance <small>tonnage comparé à la moyenne de son split</small></p>
-        ${G.nuage({ points: rp.points.map((x) => ({ x: x.ressenti, y: x.perf, tip: `${pctTexte(x.perf - 1)} vs moyenne du split\n${x.nom}, ${dateCourte(x.date)} · ressenti ${x.ressenti}/10` })), format: (v) => `${Math.round(v * 100)} %` })}
-        <p class="phrase">${phraseRessenti(rp)}</p>
-      </div>` : '<p class="vide">Il faut au moins 3 séances avec un ressenti pour croiser ressenti et performance.</p>'}`;
+    ${statsMuscles(p, seances)}
+
+    <h3 class="titre-section">Ressenti</h3>
+    ${(() => {
+      const items = [...seances.filter((x) => x.ressenti).map((x) => ({ cle: x.date + (x.debut || ''), y: x.ressenti, tip: `${x.ressenti}/10 · ${x.nom}\n${dateCourte(x.date)}`, etiquette: dateCourte(x.date) })),
+        ...S.activitesDe(p).filter((a) => a.ressenti).map((a) => ({ cle: a.date + (a.heureDebut || '12:00'), y: a.ressenti, libre: true, tip: `${a.ressenti}/10 · ${a.nom} (activité libre)\n${dateCourte(a.date)}`, etiquette: dateCourte(a.date) }))]
+        .sort((a, b) => a.cle.localeCompare(b.cle));
+      return items.length >= 2 ? `<div class="carte-graphe">
+        <p class="graphe-titre">Au fil des séances <small>trait épais : tendance sur 5 séances · gris : activités libres</small></p>
+        ${G.ressenti(items)}
+      </div>` : '<p class="vide">La courbe apparaîtra dès deux séances notées.</p>';
+    })()}`;
   window.scrollTo(0, 0);
+}
+
+/** Séries faites par muscle, en moyenne par semaine depuis le début du programme. */
+function statsMuscles(p, seances) {
+  const exos = [];
+  const par = new Map();
+  for (const x of seances) for (const bl of x.blocs) for (const e of actifs(bl)) { exos.push(e); par.set(e, x); }
+  const v = seriesParMuscle(exos, { faites: true, musclesDe: (e) => musclesDe(par.get(e), e) });
+  if (!v.total) return '';
+  const fin = p.fin && p.fin < aujourdhui() ? p.fin : aujourdhui();
+  const semaines = Math.max(1, (ecartJours(p.debut, fin) + 1) / 7);
+  const l = S.muscles().filter((m) => v.parMuscle.has(m.id)).map((m) => ({ m, ...v.parMuscle.get(m.id) })).sort((a, b) => b.p - a.p || b.s - a.s);
+  const max = Math.max(...l.map((x) => (x.p + x.s) / semaines), 1);
+  const f = (n) => (n / semaines).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+  return `<h3 class="titre-section">Séries par muscle</h3>
+    <div class="carte-graphe">
+      <p class="graphe-titre">Par semaine, en moyenne <small>séries faites · clair : en soutien (secondaire)</small></p>
+      ${l.length ? `<ul class="barres-muscles">${l.map((x) => `<li><span class="bm-nom">${esc(x.m.nom)}</span>
+        <span class="bm-barre"><i style="width:${(x.p / semaines / max) * 100}%"></i><i class="sec" style="width:${(x.s / semaines / max) * 100}%"></i></span>
+        <span class="bm-val"><b>${x.p ? f(x.p) : ''}</b>${x.s ? `<small>+${f(x.s)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${v.sansMuscle ? `<p class="volume-sans">${f(v.sansMuscle)} série${v.sansMuscle / semaines >= 2 ? 's' : ''} par semaine sans muscle indiqué : ajoute-les dans la config de tes splits.</p>` : ''}
+    </div>`;
 }
 
 function teteStats(p) {
@@ -851,6 +880,11 @@ function vueProgrammes() {
     </header>
     ${section('en-cours')}${section('preparation')}${section('termine')}
     <button class="ajout" data-action="nouveau-programme">${I.plus} Nouveau programme</button>
+    <h3 class="titre-section">Muscles</h3>
+    <ul class="pool"><li><button class="split ligne-prog" data-action="gerer-muscles" style="--c:var(--b)">
+      <span class="split-texte"><strong>Liste des muscles</strong><small>${S.muscles().length} muscles · ajouter, renommer, réordonner, supprimer</small></span>
+      <span class="chevron-droit">${I.droite}</span>
+    </button></li></ul>
     <h3 class="titre-section">Ma salle</h3>
     <ul class="pool"><li><button class="split ligne-prog" data-action="regler-salle" style="--c:var(--b)">
       <span class="split-texte"><strong>Lien Google Maps</strong><small>${S.get().reglages.salle ? esc(S.get().reglages.salle.replace(/^https?:\/\//, '')) : 'Pas encore renseigné : le bouton Salle de l\'accueil l\'ouvrira'}</small></span>
@@ -998,6 +1032,7 @@ function vueSplit(p, sp) {
       </div>
     </header>
     <p class="aide centre">Les changements valent pour les prochaines séances, jamais pour les séances passées.</p>
+    ${blocVolume(sp.blocs.flatMap((b) => b.exos))}
 
     <div class="blocs" data-liste="modele" data-programme="${p.id}" data-split="${sp.id}">
       ${sp.blocs.map((b) => `
@@ -1016,7 +1051,7 @@ function vueSplit(p, sp) {
           <div class="bloc-pied">
             <button data-action="modele-repos" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}">${I.chrono} repos ${duree(b.repos)}</button>
             <button data-action="modele-enchainer" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}" ${b.exos.length >= 4 ? 'disabled' : ''}>${I.plus} enchaîner</button>
-            <button data-action="vers-idee" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}">${I.ampoule} idée</button>
+            <button data-action="vers-idee" data-programme="${p.id}" data-split="${sp.id}" data-bloc="${b.id}">${I.ampoule} mes exos</button>
           </div>
         </article>`).join('')}
     </div>
@@ -1132,6 +1167,85 @@ function ouvrirLiens(e) {
 
 const copieLiens = (l) => (l || []).map((x) => ({ ...x }));
 
+// --- Muscles d'un exercice : principal (plein) puis secondaire (contour), au toucher ------------
+
+function champMuscles(m) {
+  const etat = (id) => (m?.p?.includes(id) ? 'p' : m?.s?.includes(id) ? 's' : '');
+  const resume = () => {
+    const nom = (id) => S.muscle(id)?.nom;
+    const p = (m?.p || []).map(nom).filter(Boolean), sec = (m?.s || []).map(nom).filter(Boolean);
+    return p.length || sec.length ? `${p.join(', ')}${sec.length ? `${p.length ? ' · ' : ''}<span class="m-sec">${sec.join(', ')}</span>` : ''}` : 'Aucun';
+  };
+  return `<div class="champ-muscles" data-muscles>
+    <button type="button" class="ligne-muscles" data-f="ouvrir-muscles">
+      <span><span class="titre-choix">Muscles</span><small data-resume-muscles>${resume()}</small></span>
+      <span class="chevron-droit">${I.bas}</span>
+    </button>
+    <div class="grille-muscles" hidden>
+      <p class="aide">Une touche : principal. Deux : secondaire (il travaille en soutien). Trois : retiré. La liste se gère dans Gérer → Muscles.</p>
+      <div class="choix">${S.muscles().map((x) => `<button type="button" class="puce muscle ${etat(x.id)}" data-m="${x.id}">${esc(x.nom)}</button>`).join('')}</div>
+    </div>
+  </div>`;
+}
+
+function brancherMuscles(form) {
+  const z = form.querySelector('[data-muscles]');
+  if (!z) return;
+  const maj = () => {
+    const l = lireMuscles(form);
+    const nom = (id) => S.muscle(id)?.nom;
+    z.querySelector('[data-resume-muscles]').innerHTML = l ? `${l.p.map(nom).join(', ')}${l.s.length ? `${l.p.length ? ' · ' : ''}<span class="m-sec">${l.s.map(nom).join(', ')}</span>` : ''}` : 'Aucun';
+  };
+  z.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-f="ouvrir-muscles"]')) { const g = z.querySelector('.grille-muscles'); g.hidden = !g.hidden; z.classList.toggle('ouvert', !g.hidden); return; }
+    const b = ev.target.closest('[data-m]');
+    if (!b) return;
+    if (b.classList.contains('p')) { b.classList.remove('p'); b.classList.add('s'); } else if (b.classList.contains('s')) b.classList.remove('s'); else b.classList.add('p');
+    maj();
+  });
+}
+
+function lireMuscles(form) {
+  const z = form.querySelector('[data-muscles]');
+  if (!z) return undefined;
+  const p = [...z.querySelectorAll('[data-m].p')].map((b) => b.dataset.m), sec = [...z.querySelectorAll('[data-m].s')].map((b) => b.dataset.m);
+  return p.length || sec.length ? { p, s: sec } : undefined;
+}
+
+const memesMuscles = (a, b) => JSON.stringify([...(a?.p || [])].sort()) + JSON.stringify([...(a?.s || [])].sort()) === JSON.stringify([...(b?.p || [])].sort()) + JSON.stringify([...(b?.s || [])].sort());
+
+/** Après avoir étiqueté un exercice : proposer les mêmes muscles aux exercices du même nom. */
+function proposerHomonymes(exo, apres) {
+  const l = S.homonymes(exo).filter((x) => !memesMuscles(x.muscles, exo.muscles));
+  if (!exo.muscles || !l.length) return apres();
+  ouvrirFenetre(`
+    <form>
+      <h2>Même nom ailleurs</h2>
+      <p>${l.length} autre${l.length > 1 ? 's' : ''} « ${esc(exo.nom)} » (dans tes splits ou tes exos) ${l.length > 1 ? "n'ont" : "n'a"} pas ces muscles.</p>
+      <button class="btn btn-principal btn-large">Leur appliquer les mêmes muscles</button>
+      <div class="actions-sec"><button type="button" class="lien" data-f="non">Non, seulement celui-ci</button></div>
+    </form>`, () => {
+    l.forEach((x) => { x.muscles = copieMuscles(exo.muscles); });
+    S.enregistrer(); fermer(); toast(`Muscles appliqués à ${l.length} autre${l.length > 1 ? 's' : ''} exercice${l.length > 1 ? 's' : ''}`); apres();
+  });
+  couche.querySelector('[data-f="non"]').onclick = () => { fermer(); apres(); };
+}
+
+/** Décompte : « 24 séries » + puces par muscle (principal, + secondaire) + non étiquetées. */
+function blocVolume(exos, { titre = '', faites = null, musclesDe } = {}) {
+  const v = seriesParMuscle(exos, { musclesDe });
+  if (!v.total) return '';
+  const f = faites ? seriesParMuscle(exos, { faites: true, musclesDe }) : null;
+  const ordre = S.muscles().filter((m) => v.parMuscle.has(m.id)).map((m) => ({ m, ...v.parMuscle.get(m.id) }))
+    .sort((a, b) => b.p - a.p || b.s - a.s);
+  const val = (id, k) => (f ? `${f.parMuscle.get(id)?.[k] || 0}/` : '');
+  return `<div class="volume">
+    <p class="volume-total">${titre ? `<small>${titre}</small>` : ''}<b>${f ? `${f.total}/` : ''}${v.total}</b> série${v.total > 1 ? 's' : ''}${f ? ' faites' : ' au total'}</p>
+    ${ordre.length ? `<div class="volume-muscles">${ordre.map((x) => `<span class="vm ${x.p ? '' : 'seul-sec'}"><span>${esc(x.m.nom)}</span><b>${x.p ? `${val(x.m.id, 'p')}${x.p}` : ''}</b>${x.s ? `<small>+${val(x.m.id, 's')}${x.s}</small>` : ''}</span>`).join('')}</div>` : ''}
+    ${v.sansMuscle ? `<p class="volume-sans">${v.sansMuscle} série${v.sansMuscle > 1 ? 's' : ''} sans muscle indiqué</p>` : ''}
+  </div>`;
+}
+
 function champPct(e) {
   const poids = S.poidsAu(aujourdhui());
   return `<label class="ligne-mesure"><span>Part du poids du corps soulevée<small class="aide-pct">${poids ? `ta dernière pesée : ${kg(poids)} kg` : 'aucune pesée : ajoute ton poids dans Mensurations'}</small></span>
@@ -1143,7 +1257,8 @@ function champPct(e) {
 
 // --- Dégressives : paliers d'une série (charge, ou lest pour le poids du corps) ---------
 
-function lignePalier(mesure, p = {}) {
+function lignePalier(mesure, p = {}, boutons = false) {
+  if (boutons) return lignePalierBoutons(mesure, p);
   return `<div class="ligne-palier" data-palier>
     <span class="fleche">↘</span>
     ${mesure === 'pdc'
@@ -1151,6 +1266,22 @@ function lignePalier(mesure, p = {}) {
          <label class="mini-champ lest"><span class="signe-lest"></span><input name="p-lest" inputmode="decimal" value="${p.lest ? valChamp(p.lest) : ''}" placeholder="0"><span>kg</span></label>`
       : `<label class="mini-champ"><input name="p-kg" inputmode="decimal" value="${valChamp(p.kg)}" placeholder="–"><span>kg</span></label>
          <label class="mini-champ"><input name="p-reps" inputmode="numeric" value="${valChamp(p.reps)}" placeholder="–"><span>reps</span></label>`}
+    <button type="button" class="btn-icone petit" data-f="retirer-palier" aria-label="Retirer cette dégressive">${I.croix}</button>
+  </div>`;
+}
+
+/** En séance : chaque palier a ses boutons − / + (charge ±2,5, reps ±1), le clavier reste possible. */
+function lignePalierBoutons(mesure, p = {}) {
+  const mini = (nom, val, pas, unite, signe = '') => `<span class="mini-stepper">
+      <button type="button" class="btn-icone petit" data-pas="-${pas}" data-champ="${nom}" aria-label="Moins">${I.moins}</button>
+      <label>${signe}<input name="${nom}" inputmode="decimal" value="${val == null ? '' : valChamp(val)}" placeholder="–" autocomplete="off"><span>${unite}</span></label>
+      <button type="button" class="btn-icone petit" data-pas="${pas}" data-champ="${nom}" aria-label="Plus">${I.plus}</button>
+    </span>`;
+  return `<div class="ligne-palier boutons" data-palier>
+    <span class="fleche">↘</span>
+    ${mesure === 'pdc'
+      ? `${mini('p-reps', p.reps, 1, 'reps')}${mini('p-lest', p.lest || 0, 2.5, 'kg', '<span class="signe-lest"></span>')}`
+      : `${mini('p-kg', p.kg, 2.5, 'kg')}${mini('p-reps', p.reps, 1, 'reps')}`}
     <button type="button" class="btn-icone petit" data-f="retirer-palier" aria-label="Retirer cette dégressive">${I.croix}</button>
   </div>`;
 }
@@ -1170,7 +1301,7 @@ function ajouterPalier(conteneur, mesure, chargeSerie) {
   const derniers = lirePaliers(conteneur, mesure);
   const prec = derniers[derniers.length - 1];
   const p = mesure === 'pdc' ? { lest: prec?.lest ?? 0 } : { kg: prec?.kg ?? chargeSerie ?? null };
-  conteneur.insertAdjacentHTML('beforeend', lignePalier(mesure, p));
+  conteneur.insertAdjacentHTML('beforeend', lignePalier(mesure, p, conteneur.dataset.boutons === '1'));
   conteneur.querySelector('[data-palier]:last-child input')?.focus();
 }
 
@@ -1226,6 +1357,7 @@ function fenetreModeleExo(cx, bloc, exo) {
         <button type="button" class="lien" data-f="ajouter-ligne">${I.plus} ${e.mesure === 'cardio' ? 'segment' : 'série'}</button>
       </div>
       <p class="aide" data-aide-echauffement ${e.mesure === 'echauffement' ? '' : 'hidden'}>Un échauffement se coche simplement en séance : pas de séries, pas de repos, pas de stats.</p>
+      ${champMuscles(e.muscles)}
       <label class="champ"><span>Note</span><textarea name="note" rows="2" placeholder="Tempo 3-1-1, bras opposé en tension, demi-reps en fin de série…">${esc(e.note)}</textarea></label>
       ${champLiens(e.liens)}
       <button class="btn btn-principal btn-large">Enregistrer</button>
@@ -1234,20 +1366,25 @@ function fenetreModeleExo(cx, bloc, exo) {
     const mesure = fd.get('mesure');
     const pctTxt = String(fd.get('pct') || '').trim();
     const pct = mesure === 'pdc' && pctTxt ? Math.min(200, Math.max(1, num(pctTxt))) : null;
-    const donnees = { nom: majuscule(fd.get('nom')), mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), series: lireLignes(form, mesure), pct, assiste: mesure === 'pdc' && fd.get('assiste') === 'on', liens: lireLiens(form) };
+    const donnees = { nom: majuscule(fd.get('nom')), mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), series: lireLignes(form, mesure), pct, assiste: mesure === 'pdc' && fd.get('assiste') === 'on', liens: lireLiens(form), muscles: lireMuscles(form) };
     if (cx.propager && !nouveau && pct !== (exo.pct ?? null) && mesure === 'pdc') {
       const n = S.propagerPct(exo.id, pct);
       if (n) setTimeout(() => toast(`Pourcentage appliqué aussi à ${n} séance${n > 1 ? 's' : ''} déjà faite${n > 1 ? 's' : ''}`), 50);
     }
+    let cible = exo;
+    const avant = exo?.muscles;
     if (nouveau) {
-      const ex = { id: uid('e'), ...donnees };
-      if (bloc) bloc.exos.push(ex);
-      else cx.porteur.blocs.push({ id: uid('b'), repos: reposDefaut(ex), exos: [ex] });
-    } else Object.assign(exo, donnees);
-    S.enregistrer(); fermer(); cx.rafraichir();
+      cible = { id: uid('e'), ...donnees };
+      if (bloc) bloc.exos.push(cible);
+      else cx.porteur.blocs.push({ id: uid('b'), repos: reposDefaut(cible), exos: [cible] });
+    } else { Object.assign(exo, donnees); if (!donnees.muscles) delete exo.muscles; }
+    S.enregistrer(); fermer();
+    if (cible.muscles && !memesMuscles(avant, cible.muscles)) return proposerHomonymes(cible, cx.rafraichir);
+    cx.rafraichir();
   });
   const form = couche.querySelector('form');
   brancherLiens(form);
+  brancherMuscles(form);
   const zone = form.querySelector('[data-lignes]');
   const renumeroter = () => zone.querySelectorAll('[data-ligne] .serie-num').forEach((n, i) => { n.textContent = i + 1; });
   form.querySelector('[data-f="ajouter-ligne"]').onclick = () => {
@@ -1725,7 +1862,7 @@ function vueNutriment(n) {
 // Piocher une idée en recopie les exercices : l'idée et les programmes ne s'influencent jamais.
 
 const filtreIdees = { cat: 'toutes', q: '' };
-const nomIdee = (i) => i.nom || i.exos.map((e) => e.nom).join(' + ') || 'Idée sans nom';
+const nomIdee = (i) => i.nom || i.exos.map((e) => e.nom).join(' + ') || 'Exo sans nom';
 const reposDefaut = (ex) => (['cardio', 'echauffement'].includes(ex.mesure) ? 0 : 90);
 const sansAccents = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -1733,6 +1870,7 @@ function copieExo(e) {
   return {
     id: uid('e'), nom: e.nom, mesure: e.mesure, uni: !!e.uni, note: e.note || '', pct: e.pct ?? null, assiste: !!e.assiste,
     liens: copieLiens(e.liens),
+    muscles: copieMuscles(e.muscles),
     series: (e.series || []).map((x) => ({ ...(x.prevu || x), paliers: (x.paliers || x.prevu?.paliers)?.map((p) => ({ ...p })) })).map(({ fait, faitA, saute, prevu, ...v }) => v),
   };
 }
@@ -1741,10 +1879,10 @@ function cxIdee(idee) {
   const nouvelle = !S.idee(idee.id);
   return {
     porteur: { get blocs() { return idee.exos.length ? [idee] : []; }, set blocs(v) { if (!v.includes(idee)) idee.exos = []; } },
-    titreNouveau: nouvelle ? 'Nouvelle idée' : null,
-    titre: "Exercice de l'idée",
+    titreNouveau: nouvelle ? 'Nouvel exo' : null,
+    titre: 'Exercice de mes exos',
     rafraichir: () => {
-      if (!idee.exos.length) { if (!nouvelle) { S.supprimerIdee(idee.id); toast('Idée supprimée'); } return aller('#/idees'); }
+      if (!idee.exos.length) { if (!nouvelle) { S.supprimerIdee(idee.id); toast('Exo supprimé'); } return aller('#/idees'); }
       if (nouvelle && !S.idee(idee.id)) {
         idee.repos = reposDefaut(idee.exos[0]);
         S.ajouterIdee(idee);
@@ -1762,10 +1900,10 @@ function nouvelleIdee() {
 }
 
 function carteIdees() {
-  const { categories, liste } = S.idees();
+  const { liste, notes } = S.idees();
   return `<button class="carte-idees" data-action="idees">
     <span class="icone-idees">${I.ampoule}</span>
-    <span class="texte-idees"><strong>Mes idées</strong><small>${liste.length ? `${liste.length} idée${liste.length > 1 ? 's' : ''}${categories.length ? ` · ${categories.length} catégorie${categories.length > 1 ? 's' : ''}` : ''}` : 'Tes exercices à piocher'}</small></span>
+    <span class="texte-idees"><strong>Mes exos</strong><small>${liste.length || notes.length ? [liste.length ? `${liste.length} exo${liste.length > 1 ? 's' : ''}` : '', notes.length ? `${notes.length} note${notes.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : 'Tes exercices à piocher'}</small></span>
     <span class="chevron-droit">${I.droite}</span>
   </button>`;
 }
@@ -1774,6 +1912,38 @@ function resumeIdee(i) {
   const n = i.exos.length;
   const quoi = n > 1 ? `${n} exercices` : (i.exos[0] ? texteModele(i.exos[0]) + (i.exos[0].mesure !== 'charge' ? ` · ${MESURES[i.exos[0].mesure].toLowerCase()}` : '') : '');
   return [quoi, i.materiel].filter(Boolean).map(esc).join(' · ');
+}
+
+/** Notes en vrac : affichées en tête (catégorie « Toutes » ou « Notes »), filtrées par la recherche. */
+function listeNotes({ q = '', cat = 'toutes' } = {}) {
+  if (cat !== 'toutes' && cat !== 'notes') return '';
+  const qq = sansAccents(q).trim();
+  const l = S.idees().notes.filter((n) => !qq || sansAccents(n.texte).includes(qq));
+  if (!l.length) return cat === 'notes' ? '<p class="vide">Aucune note ne correspond.</p>' : '';
+  return `<h3 class="titre-section">Notes</h3>
+    <div class="notes-exos">${l.map((n) => `<button class="note-exo" data-action="editer-note" data-id="${n.id}">
+      <span class="ne-texte">${esc(n.texte)}</span>
+      <small>${dateCourte(n.maj || n.date)}${n.maj && n.maj !== n.date ? ' · modifiée' : ''}</small></button>`).join('')}</div>`;
+}
+
+function fenetreNote(n) {
+  const nouvelle = !n;
+  ouvrirFenetre(`
+    <form>
+      <h2>${nouvelle ? 'Nouvelle note' : 'Note'}</h2>
+      <label class="champ"><textarea name="texte" rows="6" autocapitalize="sentences" placeholder="Une réflexion sur un exo, une façon de le faire, une piste à tester…">${esc(n?.texte || '')}</textarea></label>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+      ${nouvelle ? '' : `<p class="aide centre">Écrite le ${dateCourte(n.date, true)}</p><div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer cette note</button></div>`}
+    </form>`, (fd) => {
+    const texte = String(fd.get('texte') || '').trim();
+    if (!texte) return toast('La note est vide');
+    S.enregistrerNote(nouvelle ? { id: uid('n'), texte, date: aujourdhui() } : { ...n, texte, maj: aujourdhui() });
+    fermer(); vueIdees();
+  });
+  const t = couche.querySelector('textarea');
+  if (nouvelle) setTimeout(() => t.focus(), 50);
+  const sp = couche.querySelector('[data-f="supprimer"]');
+  if (sp) sp.onclick = () => { if (!confirmerDeux(sp)) return; S.supprimerNote(n.id); fermer(); toast('Note supprimée'); vueIdees(); };
 }
 
 /** Liste des idées filtrée (recherche + catégorie), groupée par catégorie dans l'ordre choisi. */
@@ -1785,7 +1955,7 @@ function listeIdees({ q = '', cat = 'toutes', choisir = false, max = 4 } = {}) {
   const groupes = [...categories.map((c) => ({ nom: c.nom, items: liste.filter((i) => i.categorie === c.id) })),
     { nom: 'Sans catégorie', items: liste.filter((i) => !categories.some((c) => c.id === i.categorie)) }]
     .map((g) => ({ ...g, items: g.items.filter(ok).sort((a, b) => nomIdee(a).localeCompare(nomIdee(b), 'fr')) })).filter((g) => g.items.length);
-  if (!groupes.length) return `<p class="vide">${liste.length ? 'Aucune idée ne correspond.' : 'Aucune idée pour l\'instant.'}</p>`;
+  if (!groupes.length) return S.idees().notes.length && !qq ? '' : `<p class="vide">${liste.length ? 'Aucun exo ne correspond.' : 'Aucun exo pour l\'instant.'}</p>`;
   return groupes.map((g) => `
     <h3 class="titre-section">${esc(g.nom)}</h3>
     <ul class="pool idees">${g.items.map((i) => {
@@ -1798,30 +1968,30 @@ function listeIdees({ q = '', cat = 'toutes', choisir = false, max = 4 } = {}) {
     }).join('')}</ul>`).join('');
 }
 
-function pucesCategories(cat, attr) {
-  const { categories, liste } = S.idees();
+function pucesCategories(cat, attr, avecNotes = false) {
+  const { categories, liste, notes } = S.idees();
   const sans = liste.some((i) => !categories.some((c) => c.id === i.categorie));
-  const l = [['toutes', 'Toutes'], ...categories.map((c) => [c.id, c.nom]), ...(sans && categories.length ? [['sans', 'Sans catégorie']] : [])];
+  const l = [['toutes', 'Toutes'], ...(avecNotes && notes.length ? [['notes', 'Notes']] : []), ...categories.map((c) => [c.id, c.nom]), ...(sans && categories.length ? [['sans', 'Sans catégorie']] : [])];
   return l.length > 1 ? `<div class="choix defile">${l.map(([id, n]) => `<button type="button" class="puce ${id === cat ? 'choisi' : ''}" ${attr}="${id}" data-cat="${id}">${esc(n)}</button>`).join('')}</div>` : '';
 }
 
 function vueIdees() {
   flottant.innerHTML = '';
-  const { liste } = S.idees();
+  const { liste, notes } = S.idees();
   app.innerHTML = `
     <header class="bandeau-tete">
       <div class="bandeau-ligne">
         <button class="btn-icone sur-couleur" data-action="accueil" aria-label="Retour">${I.retour}</button>
-        <div class="bandeau-titre"><small>${liste.length} idée${liste.length > 1 ? 's' : ''}</small><h1>Mes idées</h1></div>
+        <div class="bandeau-titre"><small>${[liste.length || !notes.length ? `${liste.length} exo${liste.length > 1 ? 's' : ''}` : '', notes.length ? `${notes.length} note${notes.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</small><h1>Mes exos</h1></div>
       </div>
-      ${actions([['nouvelle-idee', 'plus', 'Nouvelle idée'], ['categories-idees', 'reglages', 'Catégories']])}
+      ${actions([['nouvelle-idee', 'plus', 'Nouvel exo'], ['nouvelle-note', 'crayon', 'Note'], ['categories-idees', 'reglages', 'Catégories']])}
     </header>
-    ${liste.length ? `<label class="recherche">${I.loupe || ''}<input type="search" data-recherche placeholder="Chercher un exercice, une machine…" value="${esc(filtreIdees.q)}" autocomplete="off"></label>` : ''}
-    ${pucesCategories(filtreIdees.cat, 'data-action="filtre-idees"')}
-    <div data-liste-idees>${listeIdees(filtreIdees)}</div>
-    ${liste.length ? '' : '<p class="aide centre">Ajoute un exercice seul ou un enchaînement tout prêt. Depuis un split, le bouton « idée » d\'un bloc l\'envoie aussi ici.</p>'}`;
+    ${liste.length || notes.length ? `<label class="recherche">${I.loupe || ''}<input type="search" data-recherche placeholder="Chercher un exo, une machine, une note…" value="${esc(filtreIdees.q)}" autocomplete="off"></label>` : ''}
+    ${pucesCategories(filtreIdees.cat, 'data-action="filtre-idees"', true)}
+    <div data-liste-idees>${listeNotes(filtreIdees)}${filtreIdees.cat === 'notes' ? '' : listeIdees(filtreIdees)}</div>
+    ${liste.length ? '' : '<p class="aide centre">Ajoute un exercice seul ou un enchaînement tout prêt. Depuis un split, le bouton « mes exos » d\'un bloc l\'envoie aussi ici. Pour une réflexion en vrac, écris une note.</p>'}`;
   const r = app.querySelector('[data-recherche]');
-  if (r) r.addEventListener('input', () => { filtreIdees.q = r.value; app.querySelector('[data-liste-idees]').innerHTML = listeIdees(filtreIdees); });
+  if (r) r.addEventListener('input', () => { filtreIdees.q = r.value; app.querySelector('[data-liste-idees]').innerHTML = listeNotes(filtreIdees) + (filtreIdees.cat === 'notes' ? '' : listeIdees(filtreIdees)); });
   window.scrollTo(0, 0);
 }
 
@@ -1833,7 +2003,7 @@ function vueIdee(idee) {
       <div class="bandeau-ligne">
         <button class="btn-icone sur-couleur" data-action="idees" aria-label="Retour">${I.retour}</button>
         <button class="bandeau-titre titre-modifiable" data-action="renommer-idee" data-id="${idee.id}">
-          <small>Idée${cat ? ` · ${esc(cat.nom)}` : ''}</small>
+          <small>Mes exos${cat ? ` · ${esc(cat.nom)}` : ''}</small>
           <h1>${esc(nomIdee(idee))} <span class="crayon">${I.crayon}</span></h1></button>
       </div>
     </header>
@@ -1857,8 +2027,8 @@ function vueIdee(idee) {
         </div>
       </article>
     </div>
-    <p class="aide centre">Piocher cette idée dans un split en recopie les exercices : la modifier ici ne change pas tes programmes.</p>
-    <div class="pied"><button class="lien danger" data-action="supprimer-idee" data-id="${idee.id}">Supprimer cette idée</button></div>`;
+    <p class="aide centre">Piocher cet exo dans un split en recopie les exercices : le modifier ici ne change pas tes programmes.</p>
+    <div class="pied"><button class="lien danger" data-action="supprimer-idee" data-id="${idee.id}">Supprimer cet exo</button></div>`;
   window.scrollTo(0, 0);
 }
 
@@ -1897,14 +2067,14 @@ function fenetreVersIdee(bloc) {
   const proposition = bloc.exos.map((e) => e.nom).join(' + ');
   ouvrirFenetre(`
     <form>
-      <h2>Enregistrer dans mes idées</h2>
+      <h2>Enregistrer dans mes exos</h2>
       <p class="aide">${esc(proposition)} · une copie : modifier l'un ne changera pas l'autre.</p>
       <label class="champ"><span>Nom <small>facultatif</small></span><input name="nom" autocomplete="off" autocapitalize="sentences" placeholder="${esc(proposition)}"></label>
       ${champsClassement(filtreIdees.cat !== 'toutes' && filtreIdees.cat !== 'sans' ? filtreIdees.cat : null, '')}
-      <button class="btn btn-principal btn-large">Enregistrer l'idée</button>
+      <button class="btn btn-principal btn-large">Enregistrer dans mes exos</button>
     </form>`, (fd) => {
     S.ajouterIdee({ id: uid('i'), nom: majuscule(fd.get('nom')) || null, ...lireClassement(fd), repos: bloc.repos, exos: bloc.exos.map(copieExo) });
-    fermer(); toast('Ajouté à tes idées');
+    fermer(); toast('Ajouté à tes exos');
   });
 }
 
@@ -1917,7 +2087,7 @@ function ajouterAuModele(cx, bloc) {
     <div class="pioche">
       <h2>${bloc ? 'Enchaîner' : 'Ajouter un exercice'}</h2>
       <button type="button" class="btn btn-large" data-f="nouveau">${I.crayon} Saisir un nouvel exercice</button>
-      <p class="titre-choix">…ou piocher dans mes idées${bloc ? ` <small>${max} place${max > 1 ? 's' : ''} dans ce bloc</small>` : ''}</p>
+      <p class="titre-choix">…ou piocher dans mes exos${bloc ? ` <small>${max} place${max > 1 ? 's' : ''} dans ce bloc</small>` : ''}</p>
       <label class="recherche"><input type="search" data-recherche placeholder="Chercher…" autocomplete="off"></label>
       ${pucesCategories('toutes', 'data-f="cat"')}
       <div data-liste-idees>${listeIdees(etatPioche)}</div>
@@ -2210,6 +2380,7 @@ function vueSeance() {
     </header>
     ${s.debut ? '' : '<p class="aide centre">Ajuste ce que tu veux avant : le temps ne part qu\'au démarrage.</p>'}
 
+    ${(() => { const exos = s.blocs.flatMap((bl) => actifs(bl)); const v = blocVolume(exos, { faites: true, musclesDe: (e) => musclesDe(s, e) }); return v ? `<details class="tour-splits seance-volume" ${etatVolumeSeance.ouvert ? 'open' : ''}><summary>Séries par muscle<span class="chevron-droit">${I.bas}</span></summary>${v}</details>` : ''; })()}
     <div class="blocs" data-liste="blocs">${(() => { const est = estimations(s); const prec = S.precedente(s); return s.blocs.map((bl) => carteBloc(s, bl, est, prec)).join(''); })()}</div>
 
     <button class="ajout" data-action="ajouter-exo">${I.plus} Ajouter un exercice</button>
@@ -2217,6 +2388,14 @@ function vueSeance() {
     ${s.edition ? '<div class="actions-sec"><button class="lien" data-action="annuler-edition">Annuler les modifications</button></div>' : ''}
     <div class="espace-chrono"></div>`;
   dessinerChrono();
+}
+
+const etatVolumeSeance = { ouvert: false };
+document.addEventListener('toggle', (ev) => { if (ev.target.classList?.contains('seance-volume')) etatVolumeSeance.ouvert = ev.target.open; }, true);
+
+function musclesDe(s, e) {
+  if (e.muscles) return e.muscles;
+  return (e.src && S.exoModele(s.programmeId, s.splitId, e.src)?.muscles) || undefined;
 }
 
 function trouver(s, blocId, exoId) {
@@ -2361,6 +2540,47 @@ function ouvrirFenetre(html, onSubmit) {
 }
 
 /** Lien Google Maps de la salle : le bouton Salle de l'accueil l'ouvre directement. */
+function fenetreListeMuscles() {
+  const l = S.muscles();
+  const nb = new Map();
+  for (const e of S.tousLesExos()) for (const id of [...(e.muscles?.p || []), ...(e.muscles?.s || [])]) nb.set(id, (nb.get(id) || 0) + 1);
+  ouvrirFenetre(`
+    <form>
+      <h2>Muscles</h2>
+      <p class="aide">Une seule liste pour toute l'appli : renommer un muscle le change partout. Le supprimer le retire des exercices qui l'utilisent.</p>
+      <ul class="liste-cats">${l.map((m, k) => `
+        <li data-id="${m.id}">
+          <button type="button" class="cat-nom" data-f="renommer">${esc(m.nom)}</button>
+          <button type="button" class="btn-icone petit" data-f="monter" ${k ? '' : 'disabled'} aria-label="Monter">${I.haut}</button>
+          <button type="button" class="btn-icone petit" data-f="descendre" ${k < l.length - 1 ? '' : 'disabled'} aria-label="Descendre">${I.bas}</button>
+          <button type="button" class="btn-icone petit" data-f="supprimer" aria-label="Supprimer${nb.get(m.id) ? ` (utilisé par ${nb.get(m.id)} exercices)` : ''}">${I.croix}</button>
+        </li>`).join('')}</ul>
+      <label class="champ"><span>Nouveau muscle</span><input name="nom" autocomplete="off" autocapitalize="sentences" placeholder="Psoas, grand rond…"></label>
+      <button class="btn btn-principal btn-large">Ajouter</button>
+    </form>`, (fd) => {
+    const n = majuscule(fd.get('nom'));
+    if (!n) return fermer();
+    S.ajouterMuscle(n); fenetreListeMuscles();
+  });
+  couche.querySelector('.liste-cats').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-f]');
+    if (!b) return;
+    const id = b.closest('li').dataset.id;
+    const m = l.find((x) => x.id === id);
+    const k = l.indexOf(m);
+    if (b.dataset.f === 'renommer') return fenetreNom('Muscle', m.nom, '', (n) => { m.nom = majuscule(n); S.enregistrer(); fenetreListeMuscles(); });
+    if (b.dataset.f === 'monter' || b.dataset.f === 'descendre') {
+      const j = k + (b.dataset.f === 'monter' ? -1 : 1);
+      [l[k], l[j]] = [l[j], l[k]];
+      S.enregistrer(); return fenetreListeMuscles();
+    }
+    if (b.dataset.f === 'supprimer') {
+      if (!confirmerDeux(b)) return toast(nb.get(id) ? `Utilisé par ${nb.get(id)} exercice${nb.get(id) > 1 ? 's' : ''} : touche encore pour supprimer` : 'Touche encore pour supprimer');
+      S.supprimerMuscle(id); fenetreListeMuscles();
+    }
+  });
+}
+
 function fenetreSalle(apres) {
   const r = S.get().reglages;
   ouvrirFenetre(`
@@ -2434,7 +2654,7 @@ function lireMesure(fd, mesure) {
 couche.addEventListener('click', (ev) => {
   const p = ev.target.closest('[data-pas]');
   if (p) {
-    const input = couche.querySelector(`[name="${p.dataset.champ}"]`);
+    const input = (p.closest('[data-palier]') || couche).querySelector(`[name="${p.dataset.champ}"]`);
     const v = Math.max(0, Math.round((num(input.value) + num(p.dataset.pas)) * 100) / 100);
     input.value = String(v).replace('.', ',');
     return;
@@ -2457,7 +2677,7 @@ function fenetreSerie(s, blocId, exoId, i) {
       ${v.prevu ? `<p class="aide">Prévu : ${texteSerie(e, v.prevu)}${e.uni ? ' par côté' : ''}</p>` : ''}
       ${champsMesure(e.mesure, v, e)}
       ${accepteDegressif(e) ? `<div class="degressives ${e.assiste ? 'assiste' : ''}">
-        <div data-paliers>${(v.paliers || []).map((p) => lignePalier(e.mesure, p)).join('')}</div>
+        <div data-paliers data-boutons="1">${(v.paliers || []).map((p) => lignePalier(e.mesure, p, true)).join('')}</div>
         <button type="button" class="lien" data-f="ajouter-palier">↘ Ajouter une dégressive</button>
       </div>` : ''}
       ${e.mesure === 'temps' ? `<div class="mini-chrono">
@@ -2551,6 +2771,7 @@ function fenetreExo(s, blocId, exoId) {
       ${choixMesure(e.mesure)}
       <label class="interrupteur"><input type="checkbox" name="uni" ${e.uni ? 'checked' : ''}><span></span>Unilatéral (valeurs par côté)</label>
       <div data-pct ${e.mesure === 'pdc' ? '' : 'hidden'}>${champPct(e)}</div>
+      ${champMuscles(musclesDe(s, e))}
       <label class="champ"><span>Note</span><textarea name="note" rows="2" placeholder="Bras opposé en tension, demi-reps en fin de série…">${esc(e.note)}</textarea></label>
       ${champLiens(e.liens)}
       <button class="btn btn-principal btn-large">Enregistrer</button>
@@ -2561,13 +2782,16 @@ function fenetreExo(s, blocId, exoId) {
     const pctTxt = String(fd.get('pct') || '').trim();
     Object.assign(e, { nom: majuscule(fd.get('nom')) || e.nom, mesure, uni: fd.get('uni') === 'on', note: fd.get('note').trim(), pct: mesure === 'pdc' && pctTxt ? num(pctTxt) : null, assiste: mesure === 'pdc' && fd.get('assiste') === 'on' });
     e.liens = lireLiens(couche.querySelector('form'));
-    // Note et liens sont transversaux : ils repartent dans le modèle et suivent les prochaines séances.
+    e.muscles = lireMuscles(couche.querySelector('form'));
+    if (!e.muscles) delete e.muscles;
+    // Note, liens et muscles sont transversaux : ils repartent dans le modèle et suivent les prochaines séances.
     const modele = e.src && S.exoModele(s.programmeId, s.splitId, e.src);
-    if (modele) { modele.note = e.note; modele.liens = copieLiens(e.liens); }
+    if (modele) { modele.note = e.note; modele.liens = copieLiens(e.liens); modele.muscles = copieMuscles(e.muscles); if (!modele.muscles) delete modele.muscles; }
     S.enregistrer(); fermer(); vueSeance();
   });
   const fe = couche.querySelector('form');
   brancherLiens(fe);
+  brancherMuscles(fe);
   fe.elements.mesure.addEventListener('change', () => {
     fe.querySelector('[data-pct]').hidden = fe.elements.mesure.value !== 'pdc';
     if (fe.elements.mesure.value === 'pdc' && !fe.elements.pct.value) fe.elements.pct.value = pctSuggere(fe.elements.nom.value) ?? '';
@@ -2838,6 +3062,7 @@ app.addEventListener('click', (ev) => {
       return fenetreSalle();
     }
     case 'regler-salle': return fenetreSalle();
+    case 'gerer-muscles': return fenetreListeMuscles();
     case 'ouvrir-programme': return aller(`#/p/${d.id}`);
     case 'configurer': retourConfig = 'programme'; return aller(`#/programme/${d.id}`);
     case 'stats': return aller(`#/stats/${d.id}`);
@@ -2937,12 +3162,14 @@ app.addEventListener('click', (ev) => {
     case 'filtre-nutrition': filtreNutrition.famille = d.f; return vueNutrition();
     case 'ouvrir-idee': return aller(`#/idee/${d.id}`);
     case 'nouvelle-idee': return nouvelleIdee();
+    case 'nouvelle-note': return fenetreNote(null);
+    case 'editer-note': return fenetreNote(S.noteExo(d.id));
     case 'categories-idees': return fenetreCategories();
     case 'filtre-idees': filtreIdees.cat = d.cat; return vueIdees();
     case 'infos-idee': return fenetreInfosIdee(S.idee(d.id));
     case 'renommer-idee': {
       const idee = S.idee(d.id);
-      return fenetreNom('Nom de l\'idée', nomIdee(idee), 'Vide = les noms des exercices, reliés par « + ».', (n) => { idee.nom = n; S.enregistrer(); fermer(); vueIdee(idee); });
+      return fenetreNom('Nom de l\'exo', nomIdee(idee), 'Vide = les noms des exercices, reliés par « + ».', (n) => { idee.nom = n; S.enregistrer(); fermer(); vueIdee(idee); });
     }
     case 'idee-exo':
     case 'idee-repos':
@@ -2954,7 +3181,7 @@ app.addEventListener('click', (ev) => {
       return ajouterAuModele(cx, idee);
     }
     case 'supprimer-idee':
-      if (confirmerDeux(el)) { S.supprimerIdee(d.id); toast('Idée supprimée'); aller('#/idees'); }
+      if (confirmerDeux(el)) { S.supprimerIdee(d.id); toast('Exo supprimé'); aller('#/idees'); }
       return;
     case 'supprimer-seance':
       if (confirmerDeux(el)) { const pid = S.seance(d.id)?.programmeId; S.supprimerSeance(d.id); aller(pid ? `#/p/${pid}` : '#/'); toast('Séance supprimée'); }
