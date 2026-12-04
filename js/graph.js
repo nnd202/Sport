@@ -27,8 +27,9 @@ export function graduations(min, max, n = 4, temps = false) {
  * Courbe d'une série dans le temps.
  * points : [{ etiquette, y, tip, creux }] ; reference : valeurs grises facultatives (même longueur).
  */
-export function courbe({ points, reference = null, format = (v) => v, hauteur = 150, zero = false, temps = false, seuils = [] }) {
-  const L = 320, H = hauteur, g = 42, d = 52, h = 10, b = 22;
+export function courbe({ points, reference = null, format = (v) => v, hauteur = 150, zero = false, temps = false, seuils = [], bande = null }) {
+  // bande : une couleur (ou null) par point, en petits carrés sous la courbe (séances du jour…).
+  const L = 320, H = hauteur + (bande ? 10 : 0), g = 42, d = 52, h = 10, b = bande ? 32 : 22;
   const valeurs = points.map((p) => p.y).concat(reference || [], seuils);
   let min = Math.min(...valeurs), max = Math.max(...valeurs);
   if (zero) min = Math.min(0, min);
@@ -54,7 +55,8 @@ export function courbe({ points, reference = null, format = (v) => v, hauteur = 
   const fin = `<text x="${X(n - 1) + 8}" y="${Y(der.y) + 4}" font-size="11" font-weight="600" fill="#3f4652">${escSvg(format(der.y))}</text>`;
   const etiq = `<text x="${X(0)}" y="${H - 6}" font-size="10.5" fill="${TEXTE}" text-anchor="${n === 1 ? 'middle' : 'start'}">${escSvg(points[0].etiquette)}</text>
     ${n > 1 ? `<text x="${X(n - 1)}" y="${H - 6}" font-size="10.5" fill="${TEXTE}" text-anchor="end">${escSvg(der.etiquette)}</text>` : ''}`;
-  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${grille}${ref}${refPoints}${serie}${points_}${fin}${etiq}${zones}</svg>`;
+  const carres = bande ? bande.map((c, i) => (c ? `<rect x="${X(i) - 3}" y="${H - b + 6}" width="6" height="6" rx="1.5" fill="${c}"/>` : '')).join('') : '';
+  return `<svg class="graphe" viewBox="0 0 ${L} ${H}" role="img">${grille}${ref}${refPoints}${serie}${points_}${fin}${etiq}${carres}${zones}</svg>`;
 }
 
 /**
@@ -183,4 +185,55 @@ export function activerBulles() {
   document.addEventListener('pointermove', montrer, { passive: true });
   document.addEventListener('pointerdown', montrer, { passive: true });
   window.addEventListener('scroll', () => { bulle.hidden = true; }, { passive: true });
+}
+
+/**
+ * Jauge horizontale à zones : zones [{ de, a, couleur, t }], valeur marquée d'un rond.
+ * bornes : valeurs à écrire sous la jauge (par défaut les limites des zones).
+ */
+export function jauge({ valeur, zones, min = zones[0].de, max = zones[zones.length - 1].a, format = (v) => v, bornes = null }) {
+  const L = 320, H = 34, g = 8, d = 8, y = 9, h = 8;
+  const X = (v) => g + ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (L - g - d);
+  const segs = zones.map((z, i) => `<rect x="${X(z.de) + (i ? 1 : 0)}" y="${y}" width="${Math.max(0, X(z.a) - X(z.de) - (i ? 1 : 0))}" height="${h}" rx="${i === 0 || i === zones.length - 1 ? 3 : 0}" fill="${z.couleur}"/>`).join('');
+  const lim = bornes || [...new Set(zones.flatMap((z) => [z.de, z.a]))].slice(1, -1);
+  const textes = lim.map((v) => `<text x="${X(v)}" y="${H - 2}" text-anchor="middle" font-size="10" fill="${TEXTE}">${escSvg(format(v))}</text>`).join('');
+  const marque = valeur == null ? '' : `<circle cx="${X(valeur)}" cy="${y + h / 2}" r="6" fill="#fff" stroke="#3f4652" stroke-width="2"/>`;
+  return `<svg class="jauge" viewBox="0 0 ${L} ${H}" aria-hidden="true">${segs}${marque}${textes}</svg>`;
+}
+
+// Fréquentation : du vert (personne) au rouge doux (9 et plus).
+export const COULEURS_AFFLUENCE = ['#d5ece4', '#b7dccd', '#efd9a2', '#e8b48e', '#d98a7c'];
+const melange = (a, b, t) => {
+  const c = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(c(a, i) + (c(b, i) - c(a, i)) * t).toString(16).padStart(2, '0')).join('')}`;
+};
+const couleurAffluence = (v) => { const i = Math.min(3, Math.floor(v)); return melange(COULEURS_AFFLUENCE[i], COULEURS_AFFLUENCE[i + 1], v - i); };
+
+/**
+ * Frise de fréquentation : une ligne par jour (lundi d'abord), de debut à fin (minutes), cases de pas.
+ * Plus il y a de séances sur une case, plus elle est franche ; jamais observé = gris.
+ */
+export function frise({ jours, tranches, debut, fin, pas, maintenant = null }) {
+  const JOURS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+  const L = 320, g = 30, d = 4, h0 = 16, rang = 22, haut = 16;
+  const lg = (L - g - d) / jours[0].length;
+  const H = h0 + rang * 7 + 4;
+  const X = (min) => g + ((min - debut) / pas) * lg;
+  const hm = (min) => `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}`;
+  const heures = [];
+  for (let m = debut; m <= fin; m += 180) heures.push(`<text x="${X(m)}" y="10" text-anchor="middle" font-size="10" fill="${TEXTE}">${m / 60} h</text><line x1="${X(m)}" x2="${X(m)}" y1="${h0 - 3}" y2="${H - 4}" stroke="#fff" stroke-width="1"/>`);
+  const lignes = jours.map((cases, j) => {
+    const y = h0 + j * rang;
+    const rects = cases.map((c, k) => {
+      const m = debut + k * pas;
+      const tip = c.n ? `${JOURS[j]} ${hm(m)}–${hm(m + pas)}\n≈ ${tranches[Math.round(c.moy)].toLowerCase()}${Math.round(c.moy) ? ' personnes' : ''}\n${c.n} séance${c.n > 1 ? 's' : ''}` : `${JOURS[j]} ${hm(m)}–${hm(m + pas)}\njamais observé`;
+      const fill = c.n ? couleurAffluence(c.moy) : '#eceff2';
+      const op = c.n ? Math.min(1, 0.45 + 0.18 * c.n) : 1;
+      return `<rect x="${X(m)}" y="${y}" width="${lg + 0.2}" height="${haut}" fill="${fill}" opacity="${op}" data-tip="${escSvg(tip)}"/>`;
+    }).join('');
+    return `<text x="${g - 6}" y="${y + 11.5}" text-anchor="end" font-size="10.5" fill="${maintenant?.j === j ? '#3f4652' : TEXTE}" font-weight="${maintenant?.j === j ? 700 : 400}">${JOURS[j]}</text>${rects}`;
+  }).join('');
+  const now = maintenant && maintenant.min >= debut && maintenant.min <= fin
+    ? `<line x1="${X(maintenant.min)}" x2="${X(maintenant.min)}" y1="${h0 + maintenant.j * rang - 2}" y2="${h0 + maintenant.j * rang + haut + 2}" stroke="#3f4652" stroke-width="1.6"/>` : '';
+  return `<svg class="graphe frise" viewBox="0 0 ${L} ${H}" role="img">${lignes}${heures.join('')}${now}</svg>`;
 }

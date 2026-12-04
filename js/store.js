@@ -585,3 +585,117 @@ export function exoModele(programmeId, splitId, exoId) {
   const sp = programme(programmeId)?.splits.find((x) => x.id === splitId);
   return sp?.blocs.flatMap((b) => b.exos).find((e) => e.id === exoId) || null;
 }
+
+// --- Taille et repères corporels -------------------------------------------------------
+// Taille (cm) saisie une fois. Repères recalculés à chaque tour de taille, avec le poids du même
+// jour ou le plus proche. Pas d'IMC : il classe à tort les sportifs musclés.
+//  • Tour de taille / taille (NICE 2022) : 0,4–0,49 rien de particulier, 0,5–0,59 vigilance, ≥ 0,6 agir.
+//  • Graisse estimée RFM (Woolcott & Bergman 2018, homme) : 64 − 20 × taille / tour de taille. Sans catégorie.
+//  • FFMI = masse maigre / taille² (m) ; normalisé = FFMI + 6,3 × (1,8 − taille). Repère ~25 (Kouri 1995).
+
+export const taille = () => etat.reglages?.taille || null;
+export function definirTaille(cm) { if (cm) etat.reglages.taille = cm; else delete etat.reglages.taille; enregistrer(); }
+
+const minuscule = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Point du tour de taille : celui choisi, sinon celui dont le nom contient « taille » (en cm). */
+export function pointTourTaille() {
+  const pts = corps().points;
+  const choisi = etat.reglages?.pointTaille && pts.find((p) => p.id === etat.reglages.pointTaille);
+  return choisi || pts.find((p) => p.unite === 'cm' && /taille/.test(minuscule(p.nom))) || null;
+}
+export function choisirPointTaille(id) { if (id) etat.reglages.pointTaille = id; else delete etat.reglages.pointTaille; enregistrer(); }
+
+/** Pesée du même jour ou la plus proche : { poids, date, ecart (jours) } ou null. */
+export function poidsProche(date) {
+  const pt = pointPoids();
+  if (!pt) return null;
+  let best = null, ecart = Infinity;
+  for (const m of corps().mesures) {
+    if (m.valeurs[pt.id] == null) continue;
+    const e = Math.abs(new Date(`${m.date}T12:00:00`) - new Date(`${date}T12:00:00`));
+    if (e < ecart || (e === ecart && m.date <= date)) { ecart = e; best = m; }
+  }
+  return best ? { poids: best.valeurs[pt.id], date: best.date, ecart: Math.round(ecart / 864e5) } : null;
+}
+
+/** Repères à chaque mesure du tour de taille : [{ date, tour, whtr, rfm, poids?, maigre?, ffmi?, ffmiN? }]. */
+export function reperesCorps() {
+  const h = taille(), pt = pointTourTaille();
+  if (!h || !pt) return [];
+  const m = h / 100;
+  return serieCorps(pt.id).filter((x) => x.valeur > 0).map(({ date, valeur: tour }) => {
+    const r = { date, tour, whtr: tour / h, rfm: 64 - 20 * (h / tour) };
+    const pp = poidsProche(date);
+    if (pp) {
+      r.poids = pp.poids; r.datePoids = pp.date;
+      r.maigre = pp.poids * (1 - r.rfm / 100);
+      r.ffmi = r.maigre / (m * m);
+      r.ffmiN = r.ffmi + 6.3 * (1.8 - m);
+    }
+    return r;
+  });
+}
+
+export const ZONES_WHTR = [
+  { de: 0.4, a: 0.5, t: 'Rien de particulier', cle: 'ok' },
+  { de: 0.5, a: 0.6, t: 'Vigilance', cle: 'vigilance' },
+  { de: 0.6, a: 0.75, t: 'Agir', cle: 'agir' },
+];
+export const zoneWhtr = (v) => (v < 0.4 ? { t: 'Sous les repères', cle: 'bas' } : ZONES_WHTR.find((z) => v < z.a) || ZONES_WHTR[2]);
+
+// --- Fréquentation de la salle ---------------------------------------------------------
+// Deux points par séance, à l'heure exacte : en arrivant et en partant. On compte les gens dans
+// SA zone, par tranches. Entre les deux points, l'affluence est interpolée. Une carte par salle
+// (le lien Maps sert de clé) ; un réaménagement de la zone repart de zéro.
+// s.affluence = { arrivee: { n, t, salle }, depart: { n, t, salle } } ; n : rang de la tranche (0 à 4).
+
+const BORNES_DEFAUT = [2, 5, 8];
+export const bornesAffluence = () => etat.reglages.bornesAffluence || BORNES_DEFAUT;
+export function definirBornes(b) { etat.reglages.bornesAffluence = b; enregistrer(); }
+export function tranches() {
+  const [a, b, c] = bornesAffluence();
+  return ['Personne', a === 1 ? '1' : `1–${a}`, `${a + 1}–${b}`, `${b + 1}–${c}`, `${c + 1} et plus`];
+}
+export const cleSalle = () => etat.reglages.salle || 'salle';
+export const zoneDepuis = () => etat.reglages.zoneDepuis?.[cleSalle()] || null;
+export function reamenager() { (etat.reglages.zoneDepuis ||= {})[cleSalle()] = aujourdhui(); enregistrer(); }
+
+export function noterAffluence(s, moment, n) {
+  (s.affluence ||= {})[moment] = { n, t: Date.now(), salle: cleSalle() };
+  enregistrer();
+}
+
+export const DEBUT_FRISE = 6 * 60, FIN_FRISE = 22 * 60, PAS_FRISE = 10;
+const NB_CASES = (FIN_FRISE - DEBUT_FRISE) / PAS_FRISE;
+
+/**
+ * Frise par jour de la semaine (lundi d'abord), cases de 10 min de 6 h à 22 h :
+ * [{ n (séances qui couvrent la case), moy (rang moyen de tranche) }]. Calcul sur les 6 derniers mois.
+ */
+export function frequentation(jour = aujourdhui()) {
+  const cle = cleSalle(), depuis = zoneDepuis();
+  const limite = new Date(`${jour}T12:00:00`); limite.setDate(limite.getDate() - 182);
+  const jours = Array.from({ length: 7 }, () => Array.from({ length: NB_CASES }, () => ({ n: 0, somme: 0 })));
+  const seances = [];
+  const minute = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
+  for (const s of etat.seances) {
+    const a = s.affluence;
+    if (!a) continue;
+    const pts = [a.arrivee, a.depart].filter((p) => p && p.salle === cle).sort((x, y) => x.t - y.t);
+    if (!pts.length || new Date(pts[0].t) < limite || (depuis && aujourdhui(new Date(pts[0].t)) < depuis)) continue;
+    seances.push(s);
+    const j = (new Date(pts[0].t).getDay() + 6) % 7;
+    const [p1, p2] = [pts[0], pts[pts.length - 1]];
+    const m1 = minute(p1.t), m2 = p2 === p1 ? m1 : minute(p2.t);
+    for (let k = 0; k < NB_CASES; k++) {
+      const c = DEBUT_FRISE + (k + 0.5) * PAS_FRISE;
+      let v = null;
+      if (m2 > m1 && c >= m1 && c <= m2) v = p1.n + ((p2.n - p1.n) * (c - m1)) / (m2 - m1);
+      else if (Math.abs(c - m1) <= PAS_FRISE) v = p1.n; // point seul : la case et ses voisines
+      else if (Math.abs(c - m2) <= PAS_FRISE) v = p2.n;
+      if (v == null) continue;
+      jours[j][k].n += 1; jours[j][k].somme += v;
+    }
+  }
+  return { seances: seances.length, depuis, jours: jours.map((l) => l.map((x) => ({ n: x.n, moy: x.n ? x.somme / x.n : null }))) };
+}

@@ -6,6 +6,8 @@ import * as X from './export.js';
 import * as ST from './stats.js';
 import * as G from './graph.js';
 import * as N from './nutriments.js';
+import * as D from './documents.js';
+import * as TA from './tension.js';
 
 const majuscule = (t) => { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
@@ -52,6 +54,8 @@ const I = {
   calendrier: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
   stats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>',
   lieu: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  groupe: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.6 1.2 5 4.2"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24"><path d="M6.5 3.5h7.5l4 4v13h-11.5z"/><path d="M14 3.5v4h4"/><path d="M9.5 12.5h5M9.5 16h5"/></svg>',
   regle: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 8v3M11 8v4M15 8v3M19 8v2"/></svg>',
   poignee: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5" class="plein"/><circle cx="15" cy="6" r="1.5" class="plein"/><circle cx="9" cy="12" r="1.5" class="plein"/><circle cx="15" cy="12" r="1.5" class="plein"/><circle cx="9" cy="18" r="1.5" class="plein"/><circle cx="15" cy="18" r="1.5" class="plein"/></svg>',
 };
@@ -99,6 +103,7 @@ function route() {
   if (m && S.seance(m[1])) return vueRecap(S.seance(m[1]));
   if (h === '#/programmes') return vueProgrammes();
   if (h === '#/corps') return vueCorps();
+  if (h === '#/salle') return vueSalle();
   if (h === '#/sante/tension') return vueTension();
   if (h === '#/sante/blessures') return vueBlessures();
   const mb = h.match(/^#\/blessure\/([^/]+)$/);
@@ -126,6 +131,7 @@ function route() {
 }
 
 function aller(h) {
+  if (hist.attendu) { hist.aller = h; return; } // le retour qui retire l'entrée du panneau passe d'abord
   if (location.hash === h) route(); else location.hash = h;
 }
 
@@ -386,6 +392,7 @@ function teteStats(p) {
         <button class="btn-icone sur-couleur" data-action="ouvrir-programme" data-id="${p.id}" aria-label="Retour au programme">${I.retour}</button>
         <div class="bandeau-titre"><small>${esc(p.nom)}</small><h1>Stats</h1></div>
       </div>
+      ${p.debut && S.seancesDe(p.id).length ? actions([['pdf-bilan', 'pdf', 'Bilan PDF', `data-id="${p.id}"`]]) : ''}
     </header>`;
 }
 
@@ -745,9 +752,10 @@ function vueCorps() {
   };
 
   app.innerHTML = `
-    ${enteteSante('mesures', [['nouvelle-mesure', 'plus', 'Nouvelle mesure'], ['points-corps', 'regle', 'Points de mesure']])}
+    ${enteteSante('mesures', [['nouvelle-mesure', 'plus', 'Mesure'], ['points-corps', 'regle', 'Points'], ...(c.mesures.length ? [['pdf-mesures', 'pdf', 'PDF']] : [])])}
 
     ${c.mesures.length ? `
+      ${carteReperes()}
       ${groupes.map((g) => {
         const l = actifs.filter((pt) => (pt.groupe || 'Autres') === g);
         return `<p class="sous-titre">${esc(g)}</p><ul class="couloirs">${l.map(lignePoint).join('')}</ul>`;
@@ -767,6 +775,87 @@ function vueCorps() {
   window.scrollTo(0, 0);
 }
 
+// --- Repères selon la taille (pas d'IMC) ---------------------------------------------
+
+const COULEURS_WHTR = { ok: '#d3ebe3', vigilance: '#f4e4c3', agir: '#f0d2cc' };
+const fmtRepere = (v, d = 1) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const TEXTE_WHTR = { bas: 'Sous 0,4 : en dessous des repères', ok: 'Sous la moitié de ta taille : rien de particulier', vigilance: 'Au-dessus de la moitié de ta taille : vigilance', agir: 'Agir : parles-en à ton médecin' };
+const RAPPEL_TOUR = 'À mi-chemin entre le bas des côtes et le haut des hanches, en expirant normalement';
+
+function carteReperes() {
+  const h = S.taille(), pt = S.pointTourTaille();
+  if (!h || !pt) {
+    return `<button class="carte-invite" data-action="taille">${I.regle}<span><strong>${h ? 'Choisis ton point « tour de taille »' : 'Ajoute ta taille'}</strong>
+      <small>Une seule fois : l'appli en tire des repères liés au tour de taille, plus parlants que l'IMC pour un sportif musclé.</small></span><span class="chevron-droit">${I.droite}</span></button>`;
+  }
+  const l = S.reperesCorps();
+  const tete = `<p class="graphe-titre">Repères<button class="lien" data-action="taille">Modifier</button></p><small class="rp-sous">taille ${kg(h)} cm${l.length ? ` · tour de taille du ${dateCourte(l[l.length - 1].date, true)}` : ''}</small>`;
+  if (!l.length) return `<div class="carte-graphe reperes">${tete}<p class="phrase">Mesure ton ${esc(pt.nom.toLowerCase())} (${RAPPEL_TOUR.toLowerCase()}) : les repères apparaîtront.</p></div>`;
+  const der = l[l.length - 1], z = S.zoneWhtr(der.whtr), prem = l[0];
+  const mg = l.filter((x) => x.ffmiN != null), derMg = mg[mg.length - 1];
+  const depuis = (a, b, unite, d = 1) => (l.length > 1 && a !== b ? `${b - a > 0 ? '+' : '−'}${fmtRepere(Math.abs(b - a), d)}${unite} depuis le ${dateNum(prem.date)}` : '');
+  return `<div class="carte-graphe reperes">${tete}
+    <button class="repere" data-action="repere" data-r="whtr">
+      <span class="rp-tete"><span>Tour de taille / taille</span><b>${fmtRepere(der.whtr, 2)}</b></span>
+      ${G.jauge({ valeur: der.whtr, zones: S.ZONES_WHTR.map((x) => ({ ...x, couleur: COULEURS_WHTR[x.cle] })), format: (v) => fmtRepere(v) })}
+      <small class="rp-texte zone-${z.cle}">${TEXTE_WHTR[z.cle]}</small>
+    </button>
+    <button class="repere" data-action="repere" data-r="rfm">
+      <span class="rp-tete"><span>Graisse estimée <i>RFM</i></span>${l.length > 1 ? G.mini(l.map((x) => x.rfm)) : ''}<b>${fmtRepere(der.rfm)} %</b></span>
+      <small class="rp-texte">${depuis(prem.rfm, der.rfm, ' pt') || 'Une estimation à suivre dans le temps'}</small>
+    </button>
+    ${derMg ? `<button class="repere" data-action="repere" data-r="ffmi">
+      <span class="rp-tete"><span>Masse maigre <i>FFMI normalisé</i></span>${mg.length > 1 ? G.mini(mg.map((x) => x.ffmiN)) : ''}<b>${fmtRepere(derMg.ffmiN)}</b></span>
+      <small class="rp-texte">${kg(Math.round(derMg.maigre * 10) / 10)} kg de masse maigre estimée · repère : vers 25, limite haute naturelle décrite</small>
+    </button>` : '<p class="phrase">Une pesée ajoutera la masse maigre (FFMI).</p>'}
+    <p class="aide">Calculés à chaque tour de taille, avec le poids du même jour ou le plus proche. Des estimations : regarde surtout la tendance.</p>
+  </div>`;
+}
+
+const INFOS_REPERES = {
+  whtr: { titre: 'Tour de taille / taille', unite: '', d: 2, aide: "Repère NICE (2022) : garder son tour de taille sous la moitié de sa taille. De 0,4 à 0,49 : rien de particulier ; de 0,5 à 0,59 : vigilance ; 0,6 et plus : agir. Il reflète la graisse autour des organes, mieux que l'IMC.", source: 'NICE, guideline NG246, 2022' },
+  rfm: { titre: 'Graisse estimée (RFM)', unite: ' %', d: 1, aide: "Relative fat mass, pour un homme : 64 − 20 × taille / tour de taille. Validée contre la DXA, elle colle mieux à la masse grasse réelle que l'IMC. Pas encore de seuils issus d'études de suivi : regarde la tendance plutôt que la valeur.", source: 'Woolcott et Bergman, Scientific Reports, 2018' },
+  ffmi: { titre: 'Masse maigre (FFMI)', unite: '', d: 1, aide: 'Masse maigre = poids × (1 − graisse estimée). FFMI = masse maigre / taille² ; normalisé à 1,80 m en ajoutant 6,3 × (1,8 − taille). Repère : vers 25, la limite haute décrite chez des pratiquants sans produits dopants. Il enchaîne deux estimations : suis la tendance.', source: 'Kouri et coll., Clinical Journal of Sport Medicine, 1995' },
+};
+
+function fenetreRepere(cle) {
+  const info = INFOS_REPERES[cle];
+  const val = (x) => (cle === 'ffmi' ? x.ffmiN : x[cle]);
+  const l = S.reperesCorps().filter((x) => val(x) != null);
+  const f = (v) => fmtRepere(v, info.d);
+  ouvrirFenetre(`
+    <h2>${info.titre}</h2>
+    ${l.length > 1 ? G.courbe({ points: l.map((x) => ({ etiquette: dateNum(x.date), y: val(x), tip: `${f(val(x))}${info.unite}\n${dateCourte(x.date, true)} · tour ${kg(x.tour)} cm${x.poids ? ` · ${kg(x.poids)} kg` : ''}` })), format: (v) => f(v), seuils: cle === 'whtr' ? [0.5, 0.6] : cle === 'ffmi' ? [25] : [] }) : '<p class="aide">Une deuxième mesure du tour de taille tracera la courbe.</p>'}
+    <p class="aide">${info.aide}</p>
+    <table class="table-couloir">
+      <thead><tr><th>Date</th><th>Tour</th><th>${cle === 'whtr' ? 'Rapport' : cle === 'rfm' ? 'Graisse' : 'FFMI'}</th></tr></thead>
+      <tbody>${l.slice().reverse().map((x) => `<tr><td>${dateCourte(x.date, true)}</td><td>${kg(x.tour)} cm</td><td>${f(val(x))}${info.unite}${cle === 'ffmi' ? ` <small>(brut ${f(x.ffmi)})</small>` : ''}</td></tr>`).join('')}</tbody>
+    </table>
+    <p class="source">Source : ${info.source}</p>
+    <button class="btn btn-large" data-f="ok">Fermer</button>`);
+  couche.querySelector('[data-f="ok"]').onclick = fermer;
+}
+
+function fenetreTaille() {
+  const pts = S.corps().points.filter((x) => x.unite === 'cm');
+  const auto = S.pointTourTaille();
+  ouvrirFenetre(`
+    <form>
+      <h2>Ta taille</h2>
+      <p class="aide">Saisie une seule fois. Elle sert aux repères liés au tour de taille ; l'IMC n'est utilisé nulle part.</p>
+      <label class="champ"><span>Taille en cm</span><input name="taille" inputmode="decimal" value="${S.taille() ? String(S.taille()).replace('.', ',') : ''}" autocomplete="off"></label>
+      <label class="champ"><span>Point du tour de taille</span><select name="point">${pts.map((x) => `<option value="${x.id}" ${auto?.id === x.id ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</select></label>
+      <p class="aide">${RAPPEL_TOUR}.</p>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+    </form>`, (fd) => {
+    const t = num(fd.get('taille'));
+    if (!(t >= 120 && t <= 230)) return toast('Indique ta taille en centimètres (ex. 178)');
+    S.definirTaille(Math.round(t * 10) / 10);
+    S.choisirPointTaille(fd.get('point') || null);
+    fermer(); vueCorps(); toast('Taille enregistrée');
+  });
+}
+
 function fenetreMesure(m) {
   const c = S.corps();
   const nouvelle = !m;
@@ -781,7 +870,7 @@ function fenetreMesure(m) {
       <p class="aide">Remplis seulement ce que tu as mesuré. En gris : ta dernière valeur.</p>
       ${groupes.map((g) => `<p class="titre-choix">${esc(g)}</p>
         ${actifs.filter((pt) => (pt.groupe || 'Autres') === g).map((pt) => `
-          <label class="ligne-mesure"><span>${esc(pt.nom)}</span>
+          <label class="ligne-mesure"><span>${esc(pt.nom)}${pt.id === S.pointTourTaille()?.id ? `<small class="rappel-mesure">${RAPPEL_TOUR}</small>` : ''}</span>
             <span class="mini-champ"><input name="v-${pt.id}" inputmode="decimal" value="${m.valeurs[pt.id] != null ? String(m.valeurs[pt.id]).replace('.', ',') : ''}" placeholder="${derniere(pt) != null ? String(derniere(pt)).replace('.', ',') : ''}"><span>${pt.unite}</span></span></label>`).join('')}`).join('')}
       <label class="champ"><span>Note</span><textarea name="note" rows="2" placeholder="Le matin à jeun, après la séance…">${esc(m.note || '')}</textarea></label>
       <button class="btn btn-principal btn-large">Enregistrer</button>
@@ -886,7 +975,10 @@ function vueProgrammes() {
       <span class="chevron-droit">${I.droite}</span>
     </button></li></ul>
     <h3 class="titre-section">Ma salle</h3>
-    <ul class="pool"><li><button class="split ligne-prog" data-action="regler-salle" style="--c:var(--b)">
+    <ul class="pool"><li><button class="split ligne-prog" data-action="frequentation" style="--c:var(--b)">
+      <span class="split-texte"><strong>Fréquentation</strong><small>${(() => { const f = S.frequentation(); return f.seances ? `Ta frise d'affluence · ${f.seances} séance${f.seances > 1 ? 's' : ''} notée${f.seances > 1 ? 's' : ''}` : 'Note l\'affluence en arrivant et en partant : ta frise se construit'; })()}</small></span>
+      <span class="chevron-droit">${I.droite}</span>
+    </button></li><li><button class="split ligne-prog" data-action="regler-salle" style="--c:var(--b)">
       <span class="split-texte"><strong>Lien Google Maps</strong><small>${S.get().reglages.salle ? esc(S.get().reglages.salle.replace(/^https?:\/\//, '')) : 'Pas encore renseigné : le bouton Salle de l\'accueil l\'ouvrira'}</small></span>
       <span class="chevron-droit">${I.droite}</span>
     </button></li></ul>`;
@@ -912,7 +1004,7 @@ function vueProgramme(p) {
     </header>
 
     <div class="titre-ligne"><h3 class="titre-section">Splits</h3>
-      ${p.splits.length ? `<button class="lien petit" data-action="export-structure" data-id="${p.id}">${I.partage} Structure</button>` : ''}</div>
+      ${p.splits.length ? `<span class="liens-export"><button class="lien petit" data-action="export-structure" data-id="${p.id}">${I.partage} Structure</button><button class="lien petit" data-action="pdf-structure" data-id="${p.id}">${I.pdf} Structure PDF</button></span>` : ''}</div>
     ${p.splits.length ? `<ul class="pool" data-liste="splits" data-programme="${p.id}">
       ${p.splits.map((sp) => `
         <li class="split" data-id="${sp.id}" style="--c:${sp.couleur}">
@@ -1464,7 +1556,106 @@ function enteteSante(onglet, acts) {
 const aaaammjj = () => aujourdhui().replace(/-/g, '');
 const maintenantHM = () => new Date().toTimeString().slice(0, 5);
 const texteTA = (m) => (m ? `${m.sys}/${m.dia}` : '–');
-const CONTEXTES_TENSION = ['Au réveil', 'Avant le coucher', 'Après café', 'Après séance', 'Stressé', 'Au calme'];
+const CONTEXTES_TENSION = ['Au réveil', 'Avant le coucher', 'Après café', 'Après séance', 'Bien dormi', 'Mal dormi', 'Stressé', 'Au calme'];
+
+/** Séances et activités par date (pour la bande sous la courbe et les comparaisons) : date → [{ nom, couleur }]. */
+function seancesParDate() {
+  const m = new Map();
+  const add = (date, x) => m.set(date, [...(m.get(date) || []), x]);
+  for (const se of S.get().seances) if (se.fin || se.id === S.get().encours) add(se.date, { nom: se.nom, couleur: se.couleur });
+  for (const a of S.get().activites || []) add(a.date, { nom: a.nom || 'Activité', couleur: '#a3aab3' });
+  return m;
+}
+
+/** Chiffre de tension coloré discrètement selon sa zone. */
+const chiffreTA = (cle, v) => (v == null ? '–' : `<span class="ta-z z-${TA.zone(cle, v).cle}">${v}</span>`);
+
+// Avant de mesurer : consignes cochées par défaut ; une consigne décochée part dans le contexte.
+const CONSIGNES_TA = [
+  ['cafe', 'Pas de café ni de thé', 'Après café'], ['alcool', "Pas d'alcool", 'Après alcool'], ['tabac', 'Pas de tabac', 'Après tabac'],
+  ['repas', 'Pas de repas', 'Après repas'], ['sport', 'Pas de sport', 'Après séance'], ['douche', 'Pas de douche ou de bain chaud', 'Après douche'],
+  ['vessie', 'Vessie vide', 'Vessie pleine'],
+];
+const POSTURE_TA = 'Assis, dos appuyé, pieds au sol, bras posé à hauteur du cœur, brassard sur la peau nue, sans parler';
+
+function fenetreAvantMesure(serie) {
+  ouvrirFenetre(`
+    <form class="form-avant">
+      <h2>Avant de mesurer</h2>
+      <p class="titre-choix">Dans les 30 dernières minutes</p>
+      <div class="consignes">${CONSIGNES_TA.map(([k, t]) => `<label class="consigne"><input type="checkbox" name="${k}" checked><span>${I.check}</span>${t}</label>`).join('')}</div>
+      <p class="titre-choix">Posture</p>
+      <div class="consignes"><label class="consigne"><input type="checkbox" name="posture" checked><span>${I.check}</span>${POSTURE_TA}</label></div>
+      <p class="aide">Décoche ce qui n'est pas le cas : ce sera noté avec la mesure.</p>
+      <button class="btn btn-principal btn-large">C'est bon, je mesure</button>
+      <button type="button" class="btn btn-large" data-f="plus-tard">Pas maintenant</button>
+    </form>`, (fd) => {
+    const contexte = CONSIGNES_TA.filter(([k]) => fd.get(k) !== 'on').map(([, , c]) => c);
+    if (fd.get('posture') !== 'on') contexte.push('Posture approximative');
+    fenetreCalme(() => fenetreTension(null, serie ? { serie: uid('st'), k: 1, contexte } : null, contexte));
+  });
+  couche.querySelector('[data-f="plus-tard"]').onclick = () => fermer();
+}
+
+/** Cinq minutes de calme avant la mesure, qu'on peut passer. */
+function fenetreCalme(apres) {
+  const debut = Date.now(), DUREE = 300;
+  ouvrirFenetre(`
+    <div class="calme">
+      <h2>Cinq minutes au calme</h2>
+      <p class="aide">Assis, le dos appuyé, sans parler ni regarder ton téléphone. Respire normalement.</p>
+      <p class="calme-temps" data-reste>5:00</p>
+      <div class="progression calme-barre"><span data-barre></span></div>
+      <button class="btn btn-principal btn-large" data-f="mesurer" hidden>${I.check} Mesurer maintenant</button>
+      <button class="btn btn-large" data-f="passer">Passer, je suis déjà au calme</button>
+    </div>`);
+  const el = couche.querySelector('.calme');
+  const maj = () => {
+    if (!el.isConnected) return clearInterval(t);
+    const reste = Math.max(0, DUREE - Math.floor((Date.now() - debut) / 1000));
+    el.querySelector('[data-reste]').textContent = reste ? duree(reste) : 'C\'est le moment';
+    el.querySelector('[data-barre]').style.width = `${((DUREE - reste) / DUREE) * 100}%`;
+    if (!reste) {
+      clearInterval(t);
+      el.querySelector('[data-f="mesurer"]').hidden = false;
+      el.querySelector('[data-f="passer"]').hidden = true;
+      navigator.vibrate?.(200);
+    }
+  };
+  const t = setInterval(maj, 500);
+  maj();
+  el.querySelector('[data-f="passer"]').onclick = () => { clearInterval(t); apres(); };
+  el.querySelector('[data-f="mesurer"]').onclick = apres;
+}
+
+/** Carte « Ta lecture » : moyennes de la période, jauges, pistes, contextes. */
+let lecturePeriode = 7;
+function carteLecture(l) {
+  const par = seancesParDate();
+  const lec = TA.lecture(l, { nbJours: lecturePeriode, aujourdhui: aujourdhui(), joursSeance: new Set(par.keys()) });
+  const choix = `<div class="choix periode-lecture">${[[7, '7 j'], [30, '30 j'], [90, '3 mois']].map(([n, t]) => `<button type="button" class="puce ${n === lecturePeriode ? 'choisi' : ''}" data-action="periode-lecture" data-n="${n}">${t}</button>`).join('')}</div>`;
+  if (lec.insuffisant) return `<div class="carte-graphe lecture"><p class="graphe-titre">Ta lecture</p>${choix}<p class="phrase">Il faut au moins 3 mesures sur la période pour une lecture (${lec.n} pour l'instant).</p></div>`;
+  const ligne = (cle, nom, v, unite = 'mmHg') => {
+    const z = TA.zone(cle, v), Z = TA.ZONES[cle];
+    return `<div class="ta-jauge"><span class="tj-tete"><span>${nom}</span><b class="z-${z.cle}">${v}<small> ${unite}</small></b></span>
+      ${G.jauge({ valeur: v, min: Z.min, max: Z.max, zones: Z.z.map((x) => ({ ...x, couleur: COULEURS_TA[x.cle] })) })}<small class="tj-zone">${z.t}</small></div>`;
+  };
+  return `<div class="carte-graphe lecture">
+    <p class="graphe-titre">Ta lecture <small>moyenne de ${lec.n} mesures depuis le ${dateCourte(lec.de)}</small></p>
+    ${choix}
+    ${lec.alertes.map((a) => `<p class="alerte-ta ${a.grave ? 'grave' : ''}">${I.alerte}<span>${a.t}</span></p>`).join('')}
+    <p class="ta-categorie">${texteTA(lec.moy)} mmHg · <b class="z-${lec.categorie.cle}">${lec.categorie.t}</b></p>
+    ${ligne('sys', 'Systolique', lec.moy.sys)}
+    ${ligne('dia', 'Diastolique', lec.moy.dia)}
+    ${ligne('pp', 'Pression pulsée', lec.pp)}
+    ${ligne('pam', 'Pression moyenne', lec.pam)}
+    ${lec.moy.pouls ? ligne('pouls', 'Pouls', lec.moy.pouls, '/min') : ''}
+    <ul class="pistes">${lec.pistes.map((t) => `<li>${t}</li>`).join('')}${lec.variabilite ? `<li>${lec.variabilite}</li>` : ''}</ul>
+    ${lec.contextes.length ? `<p class="titre-choix">Selon le contexte</p><ul class="pistes contextes">${lec.contextes.map((c) => `<li><b>${c.nom}</b> : ${c.t}<small>${c.detail}</small></li>`).join('')}</ul>` : ''}
+    <p class="aide">Des hypothèses à confronter à ton contexte, pas un diagnostic. Repères à domicile (ESC 2024) : non élevée sous 120/70, hypertension à partir de 135/85.</p>
+  </div>`;
+}
+const COULEURS_TA = { bas: '#d6e4f0', ok: '#d3ebe3', sport: '#dbe9e4', eleve: '#f4e4c3', haut: '#f0d2cc' };
 
 // --- Tension
 
@@ -1476,11 +1667,12 @@ function vueTension() {
   const jours30 = parJour.slice(-30).map((j) => ({ j, moy: S.moyenneTension(l.filter((m) => m.date === j)) }));
   const ligneMesure = (m) => `<li><button class="ligne-histo tension" data-action="tension" data-id="${m.id}">
       <span class="ta-heure">${m.heure}</span>
-      <span class="histo-texte"><strong>${texteTA(m)} <small class="unite">mmHg</small>${m.irregulier ? `<span class="etiquette alerte">${I.coeur} irrégulier</span>` : ''}</strong>
-        <small>${[m.pouls ? `pouls ${m.pouls}` : '', m.bras ? `bras ${m.bras === 'G' ? 'gauche' : 'droit'}` : '', ...(m.contexte || []), m.serie ? 'série' : ''].filter(Boolean).map(esc).join(' · ')}${m.note ? ` · <em>${esc(m.note)}</em>` : ''}</small></span>
+      <span class="histo-texte"><strong>${chiffreTA('sys', m.sys)}/${chiffreTA('dia', m.dia)} <small class="unite">mmHg</small>${m.irregulier ? `<span class="etiquette alerte">${I.coeur} irrégulier</span>` : ''}</strong>
+        <small class="ta-calculs">pulsée ${chiffreTA('pp', TA.pp(m))} · moyenne ${chiffreTA('pam', TA.pam(m))}${m.pouls ? ` · pouls ${chiffreTA('pouls', m.pouls)}` : ''}</small>
+        <small>${[ m.bras ? `bras ${m.bras === 'G' ? 'gauche' : 'droit'}` : '', ...(m.contexte || []), m.serie ? 'série' : ''].filter(Boolean).map(esc).join(' · ')}${m.note ? ` · <em>${esc(m.note)}</em>` : ''}</small></span>
       <span class="chevron-droit">${I.droite}</span></button></li>`;
   app.innerHTML = `
-    ${enteteSante('tension', [['nouvelle-tension', 'plus', 'Mesure'], ['serie-tension', 'chrono', 'Série de 3'], ...(l.length ? [['releve-tension', 'partage', 'Relevé']] : [])])}
+    ${enteteSante('tension', [['nouvelle-tension', 'plus', 'Mesure'], ['serie-tension', 'chrono', 'Série de 3'], ...(l.length ? [['releve-tension', 'partage', 'Relevé'], ['pdf-tension', 'pdf', 'PDF']] : [])])}
     ${l.length ? `
       <div class="carte-graphe bilan-ta">
         <p class="graphe-titre">Moyenne <small>${bi.jours.length > 1 ? `${bi.jours.length} derniers jours mesurés · ${dateCourte(bi.jours[0])} → ${dateCourte(bi.jours[bi.jours.length - 1])}` : `le ${dateCourte(bi.jours[0])}`} · ${bi.global.n} mesure${bi.global.n > 1 ? 's' : ''}</small></p>
@@ -1489,11 +1681,12 @@ function vueTension() {
           <span><small>Matin</small><b>${texteTA(bi.matin)}</b>${bi.matin ? `<small>${bi.matin.n} mesure${bi.matin.n > 1 ? 's' : ''}</small>` : ''}</span>
           <span><small>Soir</small><b>${texteTA(bi.soir)}</b>${bi.soir ? `<small>${bi.soir.n} mesure${bi.soir.n > 1 ? 's' : ''}</small>` : ''}</span>
         </div>
-        <p class="aide">Repère en automesure : moins de 135/85. L'appli n'interprète rien : c'est à ton médecin de lire tes chiffres.</p>
+        <p class="aide">Repère en automesure : moins de 135/85.</p>
       </div>
+      ${carteLecture(l)}
       ${jours30.length > 1 ? `<div class="carte-graphe">
-        <p class="graphe-titre">Moyenne par jour <small>systolique en bleu, diastolique en gris · pointillés 135 et 85</small></p>
-        ${G.courbe({ points: jours30.map(({ j, moy }) => ({ etiquette: dateCourte(j), y: moy.sys, tip: `${texteTA(moy)}${moy.pouls ? ` · pouls ${moy.pouls}` : ''}\n${dateCourte(j)} · ${moy.n} mesure${moy.n > 1 ? 's' : ''}` })), reference: jours30.map(({ moy }) => moy.dia), seuils: [135, 85], hauteur: 180 })}
+        <p class="graphe-titre">Moyenne par jour <small>systolique en bleu, diastolique en gris · pointillés 135 et 85 · carrés : séances</small></p>
+        ${(() => { const par = seancesParDate(); return G.courbe({ points: jours30.map(({ j, moy }) => ({ etiquette: dateCourte(j), y: moy.sys, tip: `${texteTA(moy)}${moy.pouls ? ` · pouls ${moy.pouls}` : ''}\n${dateCourte(j)} · ${moy.n} mesure${moy.n > 1 ? 's' : ''}${par.has(j) ? `\nSéance : ${par.get(j).map((x) => x.nom).join(', ')}` : ''}` })), reference: jours30.map(({ moy }) => moy.dia), seuils: [135, 85], hauteur: 180, bande: jours30.map(({ j }) => par.get(j)?.[0].couleur || null) }); })()}
       </div>` : ''}
       <h3 class="titre-section">Mesures</h3>
       ${parJour.slice().reverse().map((j) => `<p class="sous-titre">${dateCourte(j, true)}</p><ul class="historique">${l.filter((m) => m.date === j).reverse().map(ligneMesure).join('')}</ul>`).join('')}`
@@ -1507,10 +1700,16 @@ function vueTension() {
  * Saisie d'une mesure. serie = { serie, k, contexte, bras, depuis } pour la règle des 3 :
  * après chaque mesure, la suivante s'ouvre avec un compte à rebours d'une minute (indicatif).
  */
-function fenetreTension(m, serie = null) {
+function fenetreTension(m, serie = null, contexteDepart = null) {
   const nouveau = !m;
   const derniere = S.tensions().slice(-1)[0];
-  const v = m || { date: aujourdhui(), heure: maintenantHM(), contexte: serie?.contexte || [], bras: serie?.bras ?? derniere?.bras ?? '', irregulier: false };
+  // Séance du jour : ajoutée d'elle-même au contexte d'une nouvelle mesure.
+  const duJour = nouveau ? (seancesParDate().get(aujourdhui()) || []).filter((x) => x.couleur !== '#a3aab3') : [];
+  const ctxSeance = duJour.length ? `Séance aujourd'hui (${duJour.map((x) => x.nom).join(', ')})` : null;
+  const depart = [...(serie?.contexte || contexteDepart || [])];
+  if (ctxSeance && !depart.includes(ctxSeance)) depart.push(ctxSeance);
+  const v = m || { date: aujourdhui(), heure: maintenantHM(), contexte: depart, bras: serie?.bras ?? derniere?.bras ?? '', irregulier: false };
+  const puces = [...CONTEXTES_TENSION, ...(v.contexte || []).filter((c) => !CONTEXTES_TENSION.includes(c))];
   ouvrirFenetre(`
     <form class="form-tension">
       <h2>${serie ? `Mesure ${serie.k} sur 3` : nouveau ? 'Mesure de tension' : 'Mesure du ' + dateCourte(v.date)}</h2>
@@ -1522,7 +1721,8 @@ function fenetreTension(m, serie = null) {
       </div>
       <label class="interrupteur"><input type="checkbox" name="irregulier" ${v.irregulier ? 'checked' : ''}><span></span>Battement irrégulier signalé</label>
       <p class="titre-choix">Contexte</p>
-      <div class="choix" data-contexte>${CONTEXTES_TENSION.map((c) => `<button type="button" class="puce ${v.contexte?.includes(c) ? 'choisi' : ''}" data-ctx="${c}">${c}</button>`).join('')}</div>
+      <p class="ta-calculs" data-calculs></p>
+      <div class="choix" data-contexte>${puces.map((c) => `<button type="button" class="puce ${v.contexte?.includes(c) ? 'choisi' : ''}" data-ctx="${c}">${c}</button>`).join('')}</div>
       <p class="titre-choix">Bras</p>
       <div class="choix" data-groupe>
         <input type="hidden" name="bras" value="${v.bras || ''}">
@@ -1547,6 +1747,7 @@ function fenetreTension(m, serie = null) {
       bras: fd.get('bras') || null, contexte, note: String(fd.get('note') || '').trim(), serie: m?.serie || serie?.serie || null,
     };
     S.enregistrerTension(mesure);
+    if (sys >= 180 || dia >= 110) { fermer(); return fenetreTresHaute(mesure, serie); }
     if (serie && serie.k < 3) return fenetreTension(null, { ...serie, k: serie.k + 1, contexte, bras: mesure.bras || '', depuis: Date.now() });
     fermer();
     if (serie) {
@@ -1558,9 +1759,17 @@ function fenetreTension(m, serie = null) {
   const form = couche.querySelector('form');
   form.querySelector('[data-contexte]').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ctx]'); if (b) b.classList.toggle('choisi'); });
   const sr = form.querySelector('[data-f="serie"]');
-  if (sr) sr.onclick = () => fenetreTension(null, { serie: uid('st'), k: 1 });
+  if (sr) sr.onclick = () => fenetreTension(null, { serie: uid('st'), k: 1, contexte: [...form.querySelectorAll('[data-ctx].choisi')].map((b) => b.dataset.ctx) });
   const sp = form.querySelector('[data-f="supprimer"]');
   if (sp) sp.onclick = () => { if (!confirmerDeux(sp)) return; S.supprimerTension(m.id); fermer(); toast('Mesure supprimée'); vueTension(); };
+  const calc = form.querySelector('[data-calculs]');
+  const majCalculs = () => {
+    const sys = Math.round(num(form.elements.sys.value)), dia = Math.round(num(form.elements.dia.value));
+    calc.innerHTML = sys > dia && dia >= 30 ? `Pression pulsée ${chiffreTA('pp', sys - dia)} · moyenne ${chiffreTA('pam', TA.pam({ sys, dia }))}` : '';
+  };
+  form.elements.sys.addEventListener('input', majCalculs);
+  form.elements.dia.addEventListener('input', majCalculs);
+  majCalculs();
   const att = form.querySelector('[data-attente]');
   if (att) {
     const maj = () => {
@@ -1573,6 +1782,19 @@ function fenetreTension(m, serie = null) {
     const t = setInterval(maj, 500);
     maj();
   }
+}
+
+/** Mesure à 180/110 ou plus : la refaire au calme, puis consulter si elle se confirme. */
+function fenetreTresHaute(m, serie) {
+  ouvrirFenetre(`
+    <div>
+      <h2>Mesure très haute : ${texteTA(m)}</h2>
+      <p class="alerte-ta grave">${I.alerte}<span>Refais une mesure après quelques minutes de repos, assis et au calme. Si elle se confirme, consulte rapidement un médecin. En cas de maux de tête violents, de douleur dans la poitrine ou de troubles de la vue : appelle le 15 (ou le 112).</span></p>
+      <button class="btn btn-principal btn-large" data-f="refaire">${I.chrono} Refaire après 5 minutes</button>
+      <button class="btn btn-large" data-f="ok">Fermer</button>
+    </div>`);
+  couche.querySelector('[data-f="refaire"]').onclick = () => fenetreCalme(() => fenetreTension(null, serie && serie.k < 3 ? { ...serie, k: serie.k + 1, depuis: null } : null, m.contexte));
+  couche.querySelector('[data-f="ok"]').onclick = () => { fermer(); if (location.hash === '#/sante/tension') vueTension(); else aller('#/sante/tension'); };
 }
 
 function texteReleveTension() {
@@ -2260,6 +2482,18 @@ function estimations(s) {
   return res;
 }
 
+/** « Fin estimée vers 18:40 » : fin du dernier bloc restant ; « au plus tôt » si un bloc n'a pas encore de durée moyenne. */
+function finEstimee(est) {
+  const l = [...est.values()];
+  if (!l.length) return '';
+  const fins = l.filter((e) => e.fin).map((e) => e.fin);
+  if (!fins.length) return '';
+  // Bloc en cours déjà en retard : il ne finira pas avant maintenant.
+  const enRetard = l.some((e) => e.retard), fin = Math.max(...fins, enRetard ? Date.now() : 0);
+  const plusTot = l.some((e) => e.inconnu) || fin > Math.max(...fins);
+  return `Fin estimée vers ${heureCourte(fin)}${plusTot ? ' au plus tôt' : ''}`;
+}
+
 function ligneTemps(s, b, est) {
   if ((s.edition || s.passee) && actifs(b).length && !b.exos.every((e) => e.mesure === 'echauffement')) {
     return `<button class="bloc-temps modifiable ${b.duree != null ? 'fini' : ''}" data-action="duree-bloc" data-bloc="${b.id}">${I.chrono}${b.duree != null ? `${b.finA ? `fini à ${heureCourte(b.finA)} · ` : ''}${minutes(b.duree)}` : 'durée ?'} <span class="crayon">${I.crayon}</span></button>`;
@@ -2302,7 +2536,8 @@ function ligneTonnage(s, b, prec) {
 
 function resumeBloc(b) {
   let faites = 0, total = 0;
-  for (const e of actifs(b)) for (const x of e.series) { if (x.saute) continue; total++; if (x.fait) faites++; }
+  for (const e of actifs(b)) { total += seriesExo(e); faites += seriesExo(e, true); }
+  if (!total) return ''; // bloc d'échauffement ou de cardio : la coche suffit
   return `${faites}/${total}`;
 }
 
@@ -2367,7 +2602,7 @@ function vueSeance() {
       <div class="bandeau-ligne">
         <button class="btn-icone sur-couleur" data-action="${s.edition ? 'recap' : 'ouvrir-programme'}" data-id="${s.edition ? s.id : s.programmeId}" aria-label="Retour">${I.retour}</button>
         <div class="bandeau-titre"><h1>${esc(s.nom)}</h1>
-          <small>${s.edition ? `Modification · séance du ${dateCourte(s.date)}` : s.passee ? `Séance du ${dateCourte(s.date)}${S.heure(s.debut) !== '12:00' ? ` · ${S.heure(s.debut)}` : ''}` : s.debut ? `${dateCourte(s.date)} · <span data-temps-seance>${duree(b.dureeSec)}</span>` : 'Pas commencée'}</small></div>
+          <small>${s.edition ? `Modification · séance du ${dateCourte(s.date)}` : s.passee ? `Séance du ${dateCourte(s.date)}${S.heure(s.debut) !== '12:00' ? ` · ${S.heure(s.debut)}` : ''}` : s.debut ? `${dateCourte(s.date)} · <span data-temps-seance>${duree(b.dureeSec)}</span>` : 'Pas commencée'}</small>${(() => { const t = s.debut && !enPause(s) ? finEstimee(estimations(s)) : ''; return t ? `<small class="fin-estimee">${t}</small>` : ''; })()}</div>
         ${s.debut && !s.passee && !s.edition && !enPause(s) ? `<button class="btn-icone sur-couleur" data-action="pause-seance" aria-label="Mettre la séance en pause">${I.pause}</button>` : ''}
         <button class="btn-icone sur-couleur ${r.antiVeille ? 'actif' : ''}" data-action="veille" aria-label="Garder l'écran allumé" aria-pressed="${r.antiVeille}">${I.ecran}</button>
         <button class="btn-icone sur-couleur" data-action="menu-seance" aria-label="Plus d'actions">${I.menu}</button>
@@ -2381,7 +2616,9 @@ function vueSeance() {
     ${s.debut ? '' : '<p class="aide centre">Ajuste ce que tu veux avant : le temps ne part qu\'au démarrage.</p>'}
 
     ${(() => { const exos = s.blocs.flatMap((bl) => actifs(bl)); const v = blocVolume(exos, { faites: true, musclesDe: (e) => musclesDe(s, e) }); return v ? `<details class="tour-splits seance-volume" ${etatVolumeSeance.ouvert ? 'open' : ''}><summary>Séries par muscle<span class="chevron-droit">${I.bas}</span></summary>${v}</details>` : ''; })()}
+    ${encartAffluence(s, 'arrivee')}
     <div class="blocs" data-liste="blocs">${(() => { const est = estimations(s); const prec = S.precedente(s); return s.blocs.map((bl) => carteBloc(s, bl, est, prec)).join(''); })()}</div>
+    ${encartAffluence(s, 'depart')}
 
     <button class="ajout" data-action="ajouter-exo">${I.plus} Ajouter un exercice</button>
     ${s.debut ? `<button class="btn btn-principal btn-large" data-action="terminer">${s.edition ? 'Enregistrer les modifications' : 'Terminer la séance'}</button>` : ''}
@@ -2527,7 +2764,28 @@ async function gererVeille() {
 
 // --- Fenêtres -----------------------------------------------------------------------
 
+// Bouton précédent (Android) : un panneau ouvert ajoute une entrée d'historique sur la même adresse ;
+// « précédent » la retire et ferme le panneau au lieu de quitter la page. Fermer autrement (croix,
+// fond, enregistrement) retire l'entrée nous-mêmes ; tant que ce retour n'a pas eu lieu, les
+// changements d'adresse et les nouveaux panneaux attendent, pour que le retour ne les annule pas.
+const hist = { attendu: false, aller: null, pousser: false };
+function entreeFenetre() {
+  if (hist.attendu) { hist.pousser = true; return; }
+  if (!history.state?.fenetre) history.pushState({ fenetre: true }, '');
+}
+window.addEventListener('popstate', () => {
+  if (hist.attendu) {
+    hist.attendu = false;
+    if (hist.pousser) { hist.pousser = false; if (!couche.hidden) history.pushState({ fenetre: true }, ''); }
+    if (hist.aller) { const h = hist.aller; hist.aller = null; aller(h); }
+    return;
+  }
+  if (!couche.hidden) fermer(true);
+});
+if (history.state?.fenetre) history.replaceState(null, '');
+
 function ouvrirFenetre(html, onSubmit) {
+  if (couche.hidden) entreeFenetre();
   couche.innerHTML = `<div class="fenetre" role="dialog" aria-modal="true"><div class="poignee-fenetre"></div>${html}</div>`;
   couche.hidden = false;
   document.body.classList.add('fige');
@@ -2581,6 +2839,78 @@ function fenetreListeMuscles() {
   });
 }
 
+// --- Fréquentation de la salle ------------------------------------------------------
+
+const affluenceOuverte = new Set();
+const texteTranche = (n) => (n ? `${S.tranches()[n]} personnes` : 'personne');
+
+/** Encart discret avant le premier exercice (en arrivant) et après le dernier (en partant). */
+function encartAffluence(s, moment) {
+  if (!s.debut || s.passee || s.edition) return '';
+  const titre = moment === 'arrivee' ? 'Affluence en arrivant' : 'Affluence en partant';
+  const a = s.affluence?.[moment];
+  if (a && !affluenceOuverte.has(moment)) {
+    return `<button class="encart-affluence replie" data-action="affluence-ouvrir" data-m="${moment}">${I.groupe}<span>${titre}</span><b>${heureCourte(a.t)} · ${texteTranche(a.n)}</b></button>`;
+  }
+  return `<div class="encart-affluence">
+    <p>${I.groupe}<span>${titre}</span><small>dans ta zone</small></p>
+    <div class="choix">${S.tranches().map((t, n) => `<button class="puce ${a?.n === n ? 'choisi' : ''}" data-action="affluence" data-m="${moment}" data-n="${n}">${t}</button>`).join('')}</div>
+  </div>`;
+}
+
+function vueSalle() {
+  flottant.innerHTML = '';
+  const f = S.frequentation();
+  const maintenant = new Date();
+  const r = S.get().reglages;
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="programmes" aria-label="Retour">${I.retour}</button>
+        <div class="bandeau-titre"><small>Ma salle</small><h1>Fréquentation</h1></div>
+      </div>
+      ${actions([...(r.salle ? [['ouvrir-maps', 'lieu', 'Google Maps']] : []), ['reglages-affluence', 'reglages', 'Tranches et zone']])}
+    </header>
+    <div class="carte-graphe">
+      <p class="graphe-titre">Affluence dans ta zone <small>${f.seances ? `${f.seances} séance${f.seances > 1 ? 's' : ''} sur les 6 derniers mois${f.depuis ? ` · depuis le réaménagement du ${dateNum(f.depuis)}` : ''}` : 'pas encore de séance notée'}</small></p>
+      ${G.frise({ jours: f.jours, tranches: S.tranches(), debut: S.DEBUT_FRISE, fin: S.FIN_FRISE, pas: S.PAS_FRISE, maintenant: { j: (maintenant.getDay() + 6) % 7, min: maintenant.getHours() * 60 + maintenant.getMinutes() } })}
+      <div class="legende-affluence">${S.tranches().map((t, n) => `<span><i style="background:${G.COULEURS_AFFLUENCE[n]}"></i>${t}</span>`).join('')}<span><i class="jamais"></i>jamais vu</span></div>
+      <p class="aide">Entre ton arrivée et ton départ, l'affluence est estimée en ligne droite. Plus une heure a été couverte par des séances, plus sa couleur est franche. Le trait marque maintenant.</p>
+    </div>
+    ${f.seances ? '' : '<p class="vide">Pendant une séance, touche une tranche dans « Affluence en arrivant » (au-dessus du premier exercice) puis dans « Affluence en partant » (après le dernier). L\'heure exacte est notée avec.</p>'}`;
+  window.scrollTo(0, 0);
+}
+
+function fenetreReglagesAffluence() {
+  const [a, b, c] = S.bornesAffluence();
+  ouvrirFenetre(`
+    <form>
+      <h2>Tranches et zone</h2>
+      <p class="aide">Compte les gens dans ta zone seulement (cours collectifs et autres espaces à part). Règle les tranches une fois pour toutes : la zone étant fixe, le nombre suffit.</p>
+      <div class="trois-champs">
+        <label class="champ"><span>Peu, jusqu'à</span><input name="a" inputmode="numeric" value="${a}"></label>
+        <label class="champ"><span>Moyen, jusqu'à</span><input name="b" inputmode="numeric" value="${b}"></label>
+        <label class="champ"><span>Beaucoup, jusqu'à</span><input name="c" inputmode="numeric" value="${c}"></label>
+      </div>
+      <p class="aide" data-apercu></p>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+      <div class="actions-sec"><button type="button" class="lien" data-f="reamenager">La zone a été réaménagée</button></div>
+      ${S.zoneDepuis() ? `<p class="aide centre">Frise repartie de zéro le ${dateNum(S.zoneDepuis())}.</p>` : ''}
+    </form>`, (fd) => {
+    const v = ['a', 'b', 'c'].map((k) => Math.round(num(fd.get(k))));
+    if (!(v[0] >= 1 && v[1] > v[0] && v[2] > v[1])) return toast('Les trois limites doivent aller en croissant');
+    S.definirBornes(v); fermer(); vueSalle(); toast('Tranches enregistrées');
+  });
+  const f = couche.querySelector('form');
+  const ap = () => { const v = ['a', 'b', 'c'].map((k) => Math.round(num(f.elements[k].value))); f.querySelector('[data-apercu]').textContent = v[0] >= 1 && v[1] > v[0] && v[2] > v[1] ? `Personne · 1–${v[0]} · ${v[0] + 1}–${v[1]} · ${v[1] + 1}–${v[2]} · ${v[2] + 1} et plus` : ''; };
+  f.addEventListener('input', ap); ap();
+  const re = f.querySelector('[data-f="reamenager"]');
+  re.onclick = () => {
+    if (!confirmerDeux(re)) return toast('Touche encore : la frise repartira de zéro (les anciennes notes restent dans les séances)');
+    S.reamenager(); fermer(); vueSalle(); toast('Frise remise à zéro pour la nouvelle zone');
+  };
+}
+
 function fenetreSalle(apres) {
   const r = S.get().reglages;
   ouvrirFenetre(`
@@ -2604,7 +2934,8 @@ function fenetreSalle(apres) {
   if (e) e.onclick = () => { delete r.salle; S.enregistrer(); fermer(); toast('Lien effacé'); (apres || route)(); };
 }
 
-function fermer() {
+function fermer(parPrecedent = false) {
+  if (!couche.hidden && !parPrecedent && history.state?.fenetre && !hist.attendu) { hist.attendu = true; history.back(); }
   couche.hidden = true;
   couche.innerHTML = '';
   document.body.classList.remove('fige');
@@ -2973,8 +3304,8 @@ function fenetreMenuSeance(s) {
 
 // --- Sauvegarde par le menu de partage ----------------------------------------------
 
-async function partagerFichier(nom, contenu) {
-  const fichier = new File([contenu], nom, { type: 'text/plain' });
+async function partagerFichier(nom, contenu, type = 'text/plain') {
+  const fichier = new File([contenu], nom, { type });
   try {
     if (navigator.canShare?.({ files: [fichier] })) {
       await navigator.share({ files: [fichier], title: nom });
@@ -2990,6 +3321,59 @@ async function partagerFichier(nom, contenu) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('Fichier téléchargé');
+}
+
+// --- PDF : générés au toucher, partagés, jamais gardés par l'appli ----------------------
+
+const nomFichier = (t) => t.replace(/[\\/:*?"<>|]/g, '').trim();
+function partagerPdf(titre, fabriquer) {
+  let octets;
+  try { octets = fabriquer(); } catch (e) { console.error(e); return toast('Le PDF n\'a pas pu être créé'); }
+  return partagerFichier(`${aaaammjj()} - ${nomFichier(titre)}.pdf`, octets, 'application/pdf');
+}
+
+function fenetrePdfTension() {
+  const l = S.tensions();
+  const premiere = l[0]?.date || aujourdhui();
+  const moins = (j) => { const d = new Date(`${aujourdhui()}T12:00:00`); d.setDate(d.getDate() - j + 1); return aujourdhui(d); };
+  const PERIODES = [['7', '7 jours'], ['30', '30 jours'], ['90', '3 mois'], ['tout', 'Tout'], ['libre', 'Dates libres']];
+  ouvrirFenetre(`
+    <form>
+      <h2>Relevé de tension en PDF</h2>
+      <p class="aide">Moyennes, courbe, jour par jour et toutes les mesures avec leur contexte. Le PDF est créé maintenant puis partagé ; l'appli n'en garde pas de copie.</p>
+      <p class="titre-choix">Période</p>
+      <div class="choix" data-groupe>
+        <input type="hidden" name="periode" value="30">
+        ${PERIODES.map(([k, n]) => `<button type="button" class="puce ${k === '30' ? 'choisi' : ''}" data-choix="${k}">${n}</button>`).join('')}
+      </div>
+      <div class="deux-champs" data-libre hidden>
+        <label class="champ"><span>Du</span><input type="date" name="de" value="${moins(30) < premiere ? premiere : moins(30)}" max="${aujourdhui()}"></label>
+        <label class="champ"><span>Au</span><input type="date" name="a" value="${aujourdhui()}" max="${aujourdhui()}"></label>
+      </div>
+      <p class="aide" data-compte></p>
+      <button class="btn btn-principal btn-large">${I.pdf} Créer le PDF</button>
+    </form>`, (fd) => {
+    const per = periode(fd);
+    if (per.de > per.a) return toast('La date de début est après la date de fin');
+    fermer();
+    partagerPdf('Tension', () => D.pdfTension(per));
+  });
+  const f = couche.querySelector('form');
+  const periode = (fd) => {
+    const k = fd.get('periode');
+    if (k === 'libre') return { de: fd.get('de') || premiere, a: fd.get('a') || aujourdhui() };
+    return { de: k === 'tout' ? premiere : moins(Number(k)), a: aujourdhui() };
+  };
+  const maj = () => {
+    const fd = new FormData(f);
+    f.querySelector('[data-libre]').hidden = fd.get('periode') !== 'libre';
+    const per = periode(fd);
+    const n = l.filter((m) => m.date >= per.de && m.date <= per.a).length;
+    f.querySelector('[data-compte]').textContent = n ? `${n} mesure${n > 1 ? 's' : ''} du ${dateNum(per.de)} au ${dateNum(per.a)}` : 'Aucune mesure sur cette période';
+  };
+  f.addEventListener('click', () => setTimeout(maj));
+  f.addEventListener('change', maj);
+  maj();
 }
 
 function fenetreSauvegarde() {
@@ -3062,6 +3446,9 @@ app.addEventListener('click', (ev) => {
       return fenetreSalle();
     }
     case 'regler-salle': return fenetreSalle();
+    case 'frequentation': return aller('#/salle');
+    case 'reglages-affluence': return fenetreReglagesAffluence();
+    case 'ouvrir-maps': return window.open(S.get().reglages.salle, '_blank', 'noopener');
     case 'gerer-muscles': return fenetreListeMuscles();
     case 'ouvrir-programme': return aller(`#/p/${d.id}`);
     case 'configurer': retourConfig = 'programme'; return aller(`#/programme/${d.id}`);
@@ -3088,9 +3475,14 @@ app.addEventListener('click', (ev) => {
     }
     case 'mensurations': return aller('#/corps');
     case 'onglet-sante': return aller(d.o === 'mesures' ? '#/corps' : `#/sante/${d.o}`);
-    case 'nouvelle-tension': return fenetreTension(null);
-    case 'serie-tension': return fenetreTension(null, { serie: uid('st'), k: 1 });
+    case 'nouvelle-tension': return fenetreAvantMesure(false);
+    case 'serie-tension': return fenetreAvantMesure(true);
+    case 'periode-lecture': { lecturePeriode = Number(d.n); const y = window.scrollY; vueTension(); return window.scrollTo(0, y); }
     case 'tension': return fenetreTension(S.sante().tension.find((m) => m.id === d.id));
+    case 'pdf-tension': return fenetrePdfTension();
+    case 'pdf-mesures': return partagerPdf('Mensurations', () => D.pdfMensurations());
+    case 'pdf-bilan': { const pr = S.programme(d.id); return partagerPdf(`Bilan ${pr.nom}`, () => D.pdfBilan(pr)); }
+    case 'pdf-structure': { const pr = S.programme(d.id); return partagerPdf(`Programme ${pr.nom}`, () => D.pdfStructure(pr)); }
     case 'releve-tension': return partagerFichier(`${aaaammjj()} - Relevé tension.txt`, texteReleveTension());
     case 'nouveau-suivi': return fenetreBlessure(null);
     case 'blessure': return aller(`#/blessure/${d.id}`);
@@ -3105,6 +3497,8 @@ app.addEventListener('click', (ev) => {
     case 'nouvelle-mesure': return fenetreMesure(null);
     case 'mesure': return fenetreMesure(S.corps().mesures.find((m) => m.id === d.id));
     case 'points-corps': return fenetrePoints();
+    case 'taille': return fenetreTaille();
+    case 'repere': return fenetreRepere(d.r);
     case 'point-corps': return fenetrePointCorps(S.corps().points.find((x) => x.id === d.id));
     case 'programme': retourConfig = d.depuis === 'gestion' ? 'gestion' : retourConfig; return aller(`#/programme/${d.id}`);
     case 'split': return aller(`#/split/${d.programme}/${d.split}`);
@@ -3273,6 +3667,8 @@ app.addEventListener('click', (ev) => {
       return;
     }
     case 'ajouter-exo': return fenetreAjout(s);
+    case 'affluence': S.noterAffluence(s, d.m, Number(d.n)); affluenceOuverte.delete(d.m); return vueSeance();
+    case 'affluence-ouvrir': affluenceOuverte.add(d.m); return vueSeance();
     case 'terminer': return fenetreFin(s);
     case 'annuler-edition': { const pid = s.programmeId, id = s.id; S.annulerEdition(s); toast('Modifications annulées'); void pid; return aller(`#/recap/${id}`); }
   }

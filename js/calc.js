@@ -155,8 +155,10 @@ export function bilan(seance) {
   let tonnage = 0, tonnageCorps = 0, series = 0, faites = 0;
   for (const b of seance.blocs) for (const e of b.exos) if (!e.remplacePar) for (const s of e.series) {
     if (s.saute) continue; // série passée : ni faite ni due
-    series++;
-    if (s.fait) faites++;
+    // Même règle que les splits (seriesExo) : échauffement et cardio exclus, unilatéral ×2.
+    const n = compteSeries(e) ? (e.uni ? 2 : 1) : 0;
+    series += n;
+    if (s.fait) faites += n;
     if (s.fait && enKg(e, seance.date)) {
       const v = volumeSerie(e, s, seance.date);
       tonnage += v;
