@@ -810,3 +810,6 @@ p.ta-calculs { margin: 2px 0 4px; min-height: 17px; }
 .legende-affluence i.jamais { background: #eceff2; }
 .trois-champs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .trois-champs .champ span { font-size: 11.5px; }
+.affluence-heure { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 9px; font-size: 13px; color: var(--texte-2); }
+.affluence-heure b { font-variant-numeric: tabular-nums; color: var(--texte); }
+.affluence-heure .lien { font-size: 13px; }

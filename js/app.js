@@ -2855,7 +2855,26 @@ function encartAffluence(s, moment) {
   return `<div class="encart-affluence">
     <p>${I.groupe}<span>${titre}</span><small>dans ta zone</small></p>
     <div class="choix">${S.tranches().map((t, n) => `<button class="puce ${a?.n === n ? 'choisi' : ''}" data-action="affluence" data-m="${moment}" data-n="${n}">${t}</button>`).join('')}</div>
+    ${a ? `<div class="affluence-heure"><span>Notée à <b>${heureCourte(a.t)}</b></span><button class="lien" data-action="affluence-heure" data-m="${moment}">Modifier l'heure</button><button class="lien" data-action="affluence-effacer" data-m="${moment}">Effacer</button></div>` : ''}
   </div>`;
+}
+
+function fenetreHeureAffluence(s, moment) {
+  const a = s.affluence?.[moment];
+  if (!a) return;
+  ouvrirFenetre(`
+    <form>
+      <h2>${moment === 'arrivee' ? 'Affluence en arrivant' : 'Affluence en partant'}</h2>
+      <p class="aide">L'heure à laquelle tu as vraiment compté. Elle place le point sur la frise.</p>
+      <label class="champ"><span>Heure</span><input type="time" name="h" value="${heureCourte(a.t)}" required></label>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+    </form>`, (fd) => {
+    const h = fd.get('h');
+    if (!h) return;
+    S.heureAffluence(s, moment, h);
+    affluenceOuverte.delete(moment);
+    fermer(); vueSeance(); toast(`Heure corrigée : ${h}`);
+  });
 }
 
 function vueSalle() {
@@ -3669,6 +3688,8 @@ app.addEventListener('click', (ev) => {
     case 'ajouter-exo': return fenetreAjout(s);
     case 'affluence': S.noterAffluence(s, d.m, Number(d.n)); affluenceOuverte.delete(d.m); return vueSeance();
     case 'affluence-ouvrir': affluenceOuverte.add(d.m); return vueSeance();
+    case 'affluence-heure': return fenetreHeureAffluence(s, d.m);
+    case 'affluence-effacer': S.effacerAffluence(s, d.m); affluenceOuverte.delete(d.m); toast('Affluence effacée'); return vueSeance();
     case 'terminer': return fenetreFin(s);
     case 'annuler-edition': { const pid = s.programmeId, id = s.id; S.annulerEdition(s); toast('Modifications annulées'); void pid; return aller(`#/recap/${id}`); }
   }

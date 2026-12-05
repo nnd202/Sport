@@ -660,8 +660,27 @@ export const cleSalle = () => etat.reglages.salle || 'salle';
 export const zoneDepuis = () => etat.reglages.zoneDepuis?.[cleSalle()] || null;
 export function reamenager() { (etat.reglages.zoneDepuis ||= {})[cleSalle()] = aujourdhui(); enregistrer(); }
 
+/** Première note : tranche + heure exacte. Une correction ne change que la tranche, jamais l'heure. */
 export function noterAffluence(s, moment, n) {
-  (s.affluence ||= {})[moment] = { n, t: Date.now(), salle: cleSalle() };
+  const a = s.affluence?.[moment];
+  if (a) a.n = n;
+  else (s.affluence ||= {})[moment] = { n, t: Date.now(), salle: cleSalle() };
+  enregistrer();
+}
+/** Heure corrigée à la main (« HH:MM », même jour que la note). */
+export function heureAffluence(s, moment, hm) {
+  const a = s.affluence?.[moment];
+  if (!a) return;
+  const d = new Date(a.t);
+  const [h, m] = hm.split(':').map(Number);
+  d.setHours(h, m, 0, 0);
+  a.t = d.getTime();
+  enregistrer();
+}
+export function effacerAffluence(s, moment) {
+  if (!s.affluence) return;
+  delete s.affluence[moment];
+  if (!Object.keys(s.affluence).length) delete s.affluence;
   enregistrer();
 }
 
