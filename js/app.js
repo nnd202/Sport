@@ -1817,6 +1817,8 @@ function texteReleveTension() {
 // --- Blessures
 
 const dernierPoint = (b) => b.points[b.points.length - 1];
+/** « dim 06/12 · 00:10 » (sans heure pour les anciens points). */
+const quandPoint = (x) => `${dateCourte(x.date)}${x.heure ? ` · ${x.heure}` : ''}`;
 const dureeSuivi = (b) => ecartJours(b.debut, b.fin || aujourdhui()) + 1;
 
 function rappelsBlessures() {
@@ -1847,7 +1849,7 @@ function vueBlessures() {
         ${b.points.length > 1 ? G.mini(b.points.map((x) => x.intensite)) : ''}
         <span class="cb-val">${der ? `<b>${der.intensite}</b><small>/10</small>` : ''}</span>
       </button>
-      <button class="cb-point" data-action="point-blessure" data-id="${b.id}">${I.plus} Point du jour</button>
+      <button class="cb-point" data-action="point-blessure" data-id="${b.id}">${I.plus} Nouveau point</button>
     </div>`;
   };
   app.innerHTML = `
@@ -1871,7 +1873,9 @@ function grapheBlessure(b) {
   const d1 = ecartJours(d0, fin) < 13 ? ajouterJours(d0, 13) : fin;
   const jours = ecartJours(d0, d1) + 1;
   const { seances, libres } = S.activiteEntre(d0, d1);
-  const points = b.points.map((x) => ({ j: ecartJours(d0, x.date), y: x.intensite, tip: `${x.intensite}/10 · ${dateCourte(x.date)}${x.note ? `\n${x.note}` : ''}` }));
+  // Placé à son heure dans la colonne du jour (milieu de journée pour un point sans heure).
+  const dansJour = (x) => { if (!x.heure) return 0; const [h, m] = x.heure.split(':').map(Number); return (h * 60 + m) / 1440 - 0.5; };
+  const points = b.points.map((x) => ({ j: ecartJours(d0, x.date) + dansJour(x), y: x.intensite, tip: `${x.intensite}/10 · ${quandPoint(x)}${x.note ? `\n${x.note}` : ''}` }));
   const marques = [
     ...seances.map((x) => ({ j: ecartJours(d0, x.date), couleur: x.couleur, tip: `${x.nom} · ${x.programmeNom}\n${dateCourte(x.date)} · ${kg(Math.round(bilan(x).tonnage))} kg` })),
     ...libres.map((x) => ({ j: ecartJours(d0, x.date), libre: true, tip: `${x.nom}\n${dateCourte(x.date)} · activité libre` })),
@@ -1896,7 +1900,7 @@ function vueBlessure(b) {
           <h1>${esc(b.nom)} <span class="crayon">${I.crayon}</span></h1></button>
       </div>
       ${actions(b.fin ? [['rouvrir-blessure', 'pansement', 'Rouvrir', `data-id="${b.id}"`]]
-        : [['point-blessure', 'plus', 'Point du jour', `data-id="${b.id}"`], ['terminer-blessure', 'check', "Je n'ai plus mal", `data-id="${b.id}"`]])}
+        : [['point-blessure', 'plus', 'Nouveau point', `data-id="${b.id}"`], ['terminer-blessure', 'check', "Je n'ai plus mal", `data-id="${b.id}"`]])}
     </header>
     ${b.note ? `<p class="note-seance">${esc(b.note)}</p>` : ''}
     <div class="carte-graphe">
@@ -1906,7 +1910,7 @@ function vueBlessure(b) {
     <h3 class="titre-section">Points</h3>
     <ul class="historique">${b.points.slice().reverse().map((x) => `<li><button class="ligne-histo" data-action="editer-point" data-id="${b.id}" data-point="${x.id}">
       <span class="intensite" style="--i:${x.intensite}"><b>${x.intensite}</b></span>
-      <span class="histo-texte"><strong>${dateCourte(x.date)}</strong><small>${x.note ? esc(x.note) : 'sans note'}</small></span>
+      <span class="histo-texte"><strong>${quandPoint(x)}</strong><small>${x.note ? esc(x.note) : 'sans note'}</small></span>
       <span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>
     <div class="pied"><button class="lien danger" data-action="supprimer-blessure" data-id="${b.id}">Supprimer ce suivi</button></div>`;
   window.scrollTo(0, 0);
@@ -1935,7 +1939,7 @@ function fenetreBlessure(b) {
     const i = fd.get('intensite');
     if (i === '' || i == null) return toast("Choisis l'intensité, de 0 à 10");
     const date = fd.get('date') || aujourdhui();
-    const nb = { id: uid('bl'), nom, debut: date, fin: null, note: String(fd.get('note') || '').trim(), points: [{ id: uid('pt'), date, intensite: +i, note: '' }] };
+    const nb = { id: uid('bl'), nom, debut: date, fin: null, note: String(fd.get('note') || '').trim(), points: [{ id: uid('pt'), date, ...(date === aujourdhui() ? { heure: maintenantHM() } : {}), intensite: +i, note: '' }] };
     S.ajouterBlessure(nb);
     fermer(); aller(`#/blessure/${nb.id}`);
   });
@@ -1943,23 +1947,24 @@ function fenetreBlessure(b) {
 
 function fenetrePointBlessure(b, point) {
   const nouveau = !point;
-  const du = point?.date || aujourdhui();
-  const existant = nouveau ? b.points.find((x) => x.date === du) : null;
-  const v = point || existant || { date: du, intensite: dernierPoint(b)?.intensite ?? null, note: '' };
+  const v = point || { date: aujourdhui(), heure: maintenantHM(), intensite: dernierPoint(b)?.intensite ?? null, note: '' };
   ouvrirFenetre(`
     <form>
       <h2>${esc(b.nom)}</h2>
-      ${existant ? '<p class="aide">Un point existe déjà aujourd\'hui : il sera remplacé.</p>' : ''}
       <p class="titre-choix">Intensité</p>
       ${pucesIntensite(v.intensite)}
       <label class="champ"><span>Note <small>facultatif</small></span><input name="note" autocomplete="off" autocapitalize="sentences" value="${esc(v.note || '')}" placeholder="Mieux après l'échauffement, tire en fin de séance…"></label>
-      <label class="champ"><span>Date</span><input type="date" name="date" value="${v.date}" max="${aujourdhui()}"></label>
+      <div class="deux-champs">
+        <label class="champ"><span>Date</span><input type="date" name="date" value="${v.date}" max="${aujourdhui()}"></label>
+        <label class="champ"><span>Heure</span><input type="time" name="heure" value="${v.heure || ''}"></label>
+      </div>
       <button class="btn btn-principal btn-large">Enregistrer</button>
       ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer ce point</button></div>'}
     </form>`, (fd) => {
     const i = fd.get('intensite');
     if (i === '' || i == null) return toast("Choisis l'intensité, de 0 à 10");
-    S.pointBlessure(b, { id: point?.id || existant?.id || uid('pt'), date: fd.get('date') || aujourdhui(), intensite: +i, note: String(fd.get('note') || '').trim() });
+    const heure = fd.get('heure') || '';
+    S.pointBlessure(b, { id: point?.id || uid('pt'), date: fd.get('date') || aujourdhui(), ...(heure ? { heure } : {}), intensite: +i, note: String(fd.get('note') || '').trim() });
     fermer(); toast('Point noté');
     if (location.hash === `#/blessure/${b.id}`) vueBlessure(b); else route();
   });

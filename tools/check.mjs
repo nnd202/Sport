@@ -131,11 +131,12 @@ dateCourte(`${an}-06-12`).split('/').length === 2 && dateCourte(`${an - 1}-06-12
     const okT = bi.jours.join() === '2026-11-26,2026-11-27,2026-11-28' && bi.global.sys === 125 && bi.global.dia === 79 && bi.matin.sys === 128 && bi.soir.sys === 122;
     const b = { id: 'b1', nom: 'Épaule', debut: '2026-11-20', fin: null, note: '', points: [{ id: 'p1', date: '2026-11-20', intensite: 7 }] };
     S.ajouterBlessure(b);
-    S.pointBlessure(b, { id: 'p2', date: '2026-11-22', intensite: 6 });
-    S.pointBlessure(b, { id: 'p3', date: '2026-11-22', intensite: 5 });
+    S.pointBlessure(b, { id: 'p3', date: '2026-11-22', heure: '07:30', intensite: 5 });
+    S.pointBlessure(b, { id: 'p2', date: '2026-11-22', heure: '00:10', intensite: 6 });
     S.pointBlessure(b, { id: 'p0', date: '2026-11-18', intensite: 8 });
-    const okB = b.points.map((x) => x.intensite).join() === '8,7,5' && b.debut === '2026-11-18';
-    okT && okB ? ok('santé : moyenne des 3 derniers jours (125/79, matin 128, soir 122), point du jour remplacé, début recalé')
+    S.pointBlessure(b, { id: 'p3', date: '2026-11-22', heure: '07:30', intensite: 4 }); // modifier un point le remplace, lui seul
+    const okB = b.points.map((x) => x.intensite).join() === '8,7,6,4' && b.debut === '2026-11-18';
+    okT && okB ? ok('santé : moyenne des 3 derniers jours (125/79, matin 128, soir 122), plusieurs points par jour triés à l\'heure, début recalé')
       : ko(`santé ${JSON.stringify(bi)} ${b.points.map((x) => x.intensite)}`);
   } else ok('santé : store non chargeable hors navigateur');
 }

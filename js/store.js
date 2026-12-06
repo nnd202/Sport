@@ -73,7 +73,8 @@ export function saisieSansMinutage(s, date) {
 
 // --- Santé : tension et suivis de blessures ---------------------------------------------
 // tension : [{ id, date, heure, sys, dia, pouls, irregulier, bras, contexte: [], note, serie }]
-// blessures : [{ id, nom, debut, fin, note, points: [{ id, date, intensite, note }] }]
+// blessures : [{ id, nom, debut, fin, note, points: [{ id, date, heure?, intensite, note }] }]
+//   plusieurs points par jour possibles ; heure « HH:MM » (absente sur les points d'avant le 6 décembre 2026)
 
 export function sante() {
   if (!etat.sante) etat.sante = { tension: [], blessures: [] };
@@ -120,9 +121,9 @@ export function ajouterBlessure(b) { blessures().push(b); enregistrer(); }
 export function supprimerBlessure(id) { const sa = sante(); sa.blessures = sa.blessures.filter((b) => b.id !== id); enregistrer(); }
 /** Point d'un jour : remplace celui du même jour s'il existe. */
 export function pointBlessure(b, point) {
-  b.points = b.points.filter((x) => x.id !== point.id && x.date !== point.date);
+  b.points = b.points.filter((x) => x.id !== point.id);
   b.points.push(point);
-  b.points.sort((x, y) => x.date.localeCompare(y.date));
+  b.points.sort((x, y) => `${x.date} ${x.heure || '12:00'}`.localeCompare(`${y.date} ${y.heure || '12:00'}`));
   if (point.date < b.debut) b.debut = point.date;
   enregistrer();
 }
