@@ -1,8 +1,8 @@
 // Lecture de la tension : repères, pression pulsée et moyenne, hypothèses prudentes.
 // Rien de tout ça n'est un diagnostic : l'appli aide à comprendre ses chiffres, sur des moyennes.
 // Seuils à domicile (ESC 2024) : non élevée < 120/70, élevée 120/70 à < 135/85, hypertension ≥ 135/85.
-// Modèle pédagogique : pompe (volume éjecté), tuyaux (souplesse des grosses artères),
-// robinet (tonus des petites artères), contenu (volume de sang).
+// Leviers, en termes réels : volume éjecté à chaque battement (débit cardiaque), souplesse des grosses
+// artères, tonus des petites artères (résistance périphérique), volume sanguin.
 
 export const pp = (m) => m.sys - m.dia;                        // pression pulsée
 export const pam = (m) => Math.round(m.dia + (m.sys - m.dia) / 3); // pression artérielle moyenne
@@ -57,14 +57,14 @@ export function lecture(toutes, { nbJours = 7, aujourdhui, joursSeance = new Set
 
   // Pistes, formulées en hypothèses, d'après le profil moyen.
   const { sys, dia } = moy, ecart = res.pp;
-  if (ecart > 60 && dia < 75) res.pistes.push(`Écart large (${ecart}) avec une diastolique basse : peut refléter un bon volume éjecté à chaque battement chez une personne active (la pompe), ou des vaisseaux dilatés après le sport, la chaleur, un repas ou de l'alcool.`);
-  else if (dia >= 80 && ecart < 40) res.pistes.push(`Diastolique haute avec un écart étroit (${ecart}) : souvent observé quand les petits vaisseaux sont resserrés (le robinet), avec le stress, le café, le manque de sommeil, le sel ou le froid. Un pouls rapide y contribue.`);
-  else if (sys >= 135 && dia >= 85) res.pistes.push('Les deux chiffres sont hauts : souvent plusieurs leviers à la fois, le volume (le sel, qui fait retenir de l\'eau) et la résistance des petits vaisseaux (stress, mode de vie).');
+  if (ecart > 60 && dia < 75) res.pistes.push(`Écart large (${ecart}) avec une diastolique basse : peut refléter un volume éjecté important à chaque battement, fréquent chez une personne active, ou des vaisseaux dilatés après le sport, la chaleur, un repas ou de l'alcool.`);
+  else if (dia >= 80 && ecart < 40) res.pistes.push(`Diastolique haute avec un écart étroit (${ecart}) : souvent observé quand la résistance des petites artères augmente (tonus plus élevé), avec le stress, le café, le manque de sommeil, le sel ou le froid. Un pouls rapide y contribue.`);
+  else if (sys >= 135 && dia >= 85) res.pistes.push('Les deux chiffres sont hauts : souvent plusieurs leviers à la fois, le volume sanguin (le sel, qui fait retenir de l\'eau) et la résistance des petites artères (stress, mode de vie).');
   else if (sys < 100 && dia < 65) res.pistes.push('Les deux chiffres sont bas : peut refléter un manque d\'eau, la chaleur, la fatigue ou un lever brusque.');
-  else if (sys >= 120 && dia < 70) res.pistes.push('Seule la systolique est dans la zone élevée : ce sont plutôt la pompe et la souplesse des grosses artères qui jouent, par exemple un effort récent, du stress au moment de mesurer ou un café.');
-  else if (dia >= 70 && sys < 120) res.pistes.push('Seule la diastolique est dans la zone élevée : c\'est surtout le tonus des petites artères (le robinet) qui joue, sensible au stress, au sommeil, au sel et au café.');
-  else if (sys >= 120) res.pistes.push('Les deux chiffres sont dans la zone élevée, sans profil marqué : la pompe et le robinet y participent ensemble. Café, stress, sommeil et sel sont les premiers leviers à observer.');
-  else res.pistes.push('Les deux chiffres sont dans la zone non élevée, avec un écart habituel : pompe, tuyaux et robinet semblent bien équilibrés.');
+  else if (sys >= 120 && dia < 70) res.pistes.push('Seule la systolique est dans la zone élevée : ce sont plutôt le volume éjecté à chaque battement et la souplesse des grosses artères qui jouent, par exemple un effort récent, du stress au moment de mesurer ou un café.');
+  else if (dia >= 70 && sys < 120) res.pistes.push('Seule la diastolique est dans la zone élevée : c\'est surtout le tonus des petites artères (résistance périphérique) qui joue, sensible au stress, au sommeil, au sel et au café.');
+  else if (sys >= 120) res.pistes.push('Les deux chiffres sont dans la zone élevée, sans profil marqué : le débit cardiaque et la résistance des petites artères y participent ensemble. Café, stress, sommeil et sel sont les premiers leviers à observer.');
+  else res.pistes.push('Les deux chiffres sont dans la zone non élevée, avec un écart habituel : débit cardiaque, souplesse des artères et résistance des petites artères semblent bien équilibrés.');
   if (moy.pouls && moy.pouls < 60) res.pistes.push(`Pouls moyen de ${moy.pouls} : sous 60, c'est fréquent et normal chez les sportifs entraînés.`);
   else if (moy.pouls && moy.pouls > 90) res.pistes.push(`Pouls moyen de ${moy.pouls} : un cœur rapide laisse moins de temps à la pression pour redescendre. Stress, café, manque d'eau ou récupération après une grosse séance peuvent l'expliquer.`);
 
