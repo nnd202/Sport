@@ -3,7 +3,7 @@
 import * as S from './store.js';
 import * as ST from './stats.js';
 import { Mise, SERIES, GRIS, ACCENT } from './pdf.js';
-import { dateCourte, dateNum, kg, aujourdhui, duree, dureeSeance, texteSerie, seriesExo, seriesParMuscle, MESURES } from './calc.js';
+import { dateCourte, dateNum, kg, aujourdhui, duree, dureeSeance, texteSerie, seriesExo, seriesParMuscle, MESURES, bilan } from './calc.js';
 
 const ecart = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
 const ta = (m) => (m ? `${m.sys}/${m.dia}` : '–');
@@ -14,71 +14,92 @@ const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 const nouveau = (titre, sousTitre) => new Mise({ titre, sousTitre, date: dateNum(aujourdhui()) });
 const etiquettes = (dates, d0) => dates.map((d) => ({ x: ecart(d0, d), t: dateCourte(d, false) }));
 
-// --- Tension ---------------------------------------------------------------------------
+// --- Tension : relevés 3/3/3 ------------------------------------------------------------
 
-/** Relevé tensionnel sur une période { de, a } (dates incluses). */
-export function pdfTension({ de, a }) {
-  const l = S.tensions().filter((m) => m.date >= de && m.date <= a);
-  const jours = [...new Set(l.map((m) => m.date))];
-  const moment = (m) => S.momentTension(m);
-  const moy = S.moyenneTension(l), matin = S.moyenneTension(l.filter((m) => moment(m) === 'matin')), soir = S.moyenneTension(l.filter((m) => moment(m) === 'soir'));
-  const doc = nouveau("Relevé d'automesure tensionnelle", `du ${dateNum(de)} au ${dateNum(a)} · ${pluriel(l.length, 'mesure')} sur ${pluriel(jours.length, 'jour')}`);
-  if (!l.length) { doc.texte('Aucune mesure sur cette période.'); return doc.octets(); }
+const momentDe = (m) => (m.bloc.endsWith('matin') ? 'matin' : 'soir');
+const cellTA = (m) => (m ? `${ta(m)}${m.pouls ? ` · ${m.pouls}` : ''}` : '');
 
-  doc.section('Moyennes', 'sur la période');
-  const tuile = (titre, m) => ({ titre, valeur: m ? `${ta(m)} mmHg` : '–', sous: m ? `${pluriel(m.n, 'mesure')}${m.pouls ? ` · pouls ${m.pouls}` : ''}` : '' });
-  doc.chiffres([tuile('Toutes les mesures', moy), tuile('Matin (avant midi)', matin), tuile('Soir (après 17 h)', soir), { titre: 'Pouls moyen', valeur: moy.pouls ? `${moy.pouls} /min` : '–' }]);
-  doc.texte('Repères en automesure (ESC 2024), sur la moyenne de plusieurs jours : non élevée sous 120/70 · élevée de 120/70 à moins de 135/85 · hypertension à partir de 135/85 mmHg.', { taille: 8.3, couleur: GRIS });
-
-  // Relevé façon règle des 3 : les 3 derniers jours avec au moins 2 mesures le matin et 2 le soir.
-  const r3 = jours.filter((j) => {
-    const lj = l.filter((m) => m.date === j);
-    return lj.filter((m) => moment(m) === 'matin').length >= 2 && lj.filter((m) => moment(m) === 'soir').length >= 2;
-  }).slice(-3);
-  if (r3.length) {
-    doc.section('Relevé type règle des 3', `${pluriel(r3.length, 'jour')}`);
-    const cellules = (lj) => [0, 1, 2].map((k) => (lj[k] ? `${ta(lj[k])}${lj[k].pouls ? ` · ${lj[k].pouls}` : ''}` : ''));
-    const lignes = r3.map((j) => {
-      const lj = l.filter((m) => m.date === j);
-      return [{ t: dateCourte(j, true), gras: true }, ...cellules(lj.filter((m) => moment(m) === 'matin')), ...cellules(lj.filter((m) => moment(m) === 'soir'))];
-    });
-    const dans = l.filter((m) => r3.includes(m.date));
-    const mm = S.moyenneTension(dans.filter((m) => moment(m) === 'matin')), ms = S.moyenneTension(dans.filter((m) => moment(m) === 'soir')), mg = S.moyenneTension(dans);
-    doc.tableau([{ titre: 'Jour', l: 1.25 }, ...['Matin 1', 'Matin 2', 'Matin 3', 'Soir 1', 'Soir 2', 'Soir 3'].map((t) => ({ titre: t, l: 1, align: 'c' }))], lignes, { taille: 8 });
-    doc.texte(`Moyenne de ces jours : ${ta(mg)} mmHg (${pluriel(mg.n, 'mesure')})${mg.pouls ? ` · pouls ${mg.pouls}` : ''} · matin ${ta(mm)} · soir ${ta(ms)}. Chaque case : tension · pouls.`, { taille: 8.5 });
-  }
-
-  if (jours.length > 1) {
-    doc.section('Évolution', 'moyenne de chaque jour');
-    const parJour = jours.map((j) => ({ j, m: S.moyenneTension(l.filter((x) => x.date === j)) }));
-    const marques = jours.length <= 45;
+/** Un relevé dans le document : moyennes, grille type Assurance maladie, courbe, détail. */
+function sectionReleve(doc, r, titre) {
+  const l = S.mesuresComptees(r);
+  const moy = S.moyenneTension(l), matin = S.moyenneTension(l.filter((m) => momentDe(m) === 'matin')), soir = S.moyenneTension(l.filter((m) => momentDe(m) === 'soir'));
+  const statut = { complet: 'complet', incomplet: 'incomplet', 'en-cours': 'en cours' }[r.statut];
+  doc.section(titre, `${statut}${r.prolonge ? ', prolongé d\'un jour' : ''} · ${pluriel(l.length, 'mesure')}`);
+  if (!l.length) { doc.texte('Aucune mesure.'); return; }
+  const tuile = (t, m) => ({ titre: t, valeur: m ? `${ta(m)} mmHg` : '–', sous: m ? `${pluriel(m.n, 'mesure')}${m.pouls ? ` · pouls ${m.pouls}` : ''}` : '' });
+  doc.chiffres([tuile('Moyenne du relevé', moy), tuile('Matin', matin), tuile('Soir', soir), { titre: 'Pouls moyen', valeur: moy.pouls ? `${moy.pouls} /min` : '–' }]);
+  // Grille : une ligne par jour, 3 mesures du matin puis 3 du soir (tension · pouls).
+  const dates = [...new Set(r.blocs.map((b) => b.date))].sort();
+  const cases = (date, moment) => {
+    const b = r.blocs.filter((x) => x.date === date && x.moment === moment);
+    if (!b.length) return ['', '', ''];
+    const ms = b.flatMap((x) => S.mesuresBloc(r, x));
+    const rempl = b.some((x) => x.remplace);
+    return [0, 1, 2].map((k) => (ms[k] ? { t: cellTA(ms[k]), couleur: rempl ? GRIS : undefined } : { t: rempl ? 'manqué' : '–', couleur: GRIS }));
+  };
+  doc.tableau([{ titre: 'Jour', l: 1.3 }, ...['Matin 1', 'Matin 2', 'Matin 3', 'Soir 1', 'Soir 2', 'Soir 3'].map((t) => ({ titre: t, l: 1, align: 'c' }))],
+    dates.map((d, i) => [{ t: `J${i + 1} · ${dateCourte(d, true)}`, gras: true }, ...cases(d, 'matin'), ...cases(d, 'soir')]), { taille: 7.8 });
+  const rempl = r.blocs.filter((b) => b.remplace);
+  if (rempl.length) doc.texte(`Prolongé d'un jour : ${rempl.map((b) => `bloc du ${b.moment} du ${dateNum(b.date)} manqué, remplacé le lendemain du dernier bloc du ${b.moment}`).join(' ; ')}. Les mesures d'un bloc remplacé (en gris) ne comptent pas dans la moyenne.`, { taille: 7.8, couleur: GRIS });
+  if (l.length > 2) {
     doc.courbe({
       series: [
-        { nom: 'Systolique', points: parJour.map(({ j, m }) => ({ x: ecart(de, j), y: m.sys })), couleur: SERIES[0], marques },
-        { nom: 'Diastolique', points: parJour.map(({ j, m }) => ({ x: ecart(de, j), y: m.dia })), couleur: SERIES[1], marques },
+        { nom: 'Systolique', points: l.map((m, i) => ({ x: i, y: m.sys })), couleur: SERIES[0] },
+        { nom: 'Diastolique', points: l.map((m, i) => ({ x: i, y: m.dia })), couleur: SERIES[1] },
       ],
-      etiquettesX: etiquettes(jours, de), seuils: [{ y: 135, t: '135' }, { y: 85, t: '85' }], hauteur: 160,
+      etiquettesX: l.map((m, i) => ({ x: i, t: `${dateCourte(m.bloc.split('|')[0], false)} ${momentDe(m)}` })).filter((e, i) => !i || l[i].bloc !== l[i - 1].bloc), seuils: [{ y: 135, t: '135' }, { y: 85, t: '85' }], hauteur: 120,
     });
   }
-
-  doc.section('Jour par jour');
-  doc.tableau([{ titre: 'Jour', l: 1.4 }, { titre: 'Matin', l: 1, align: 'c' }, { titre: 'Soir', l: 1, align: 'c' }, { titre: 'Moyenne du jour', l: 1.2, align: 'c' }, { titre: 'Pouls', l: 0.7, align: 'c' }, { titre: 'Mesures', l: 0.8, align: 'c' }],
-    jours.slice().reverse().map((j) => {
-      const lj = l.filter((m) => m.date === j), mj = S.moyenneTension(lj);
-      return [dateCourte(j, true), ta(S.moyenneTension(lj.filter((m) => moment(m) === 'matin'))), ta(S.moyenneTension(lj.filter((m) => moment(m) === 'soir'))), { t: ta(mj), gras: true }, mj.pouls || '–', lj.length];
-    }));
-
-  doc.section('Toutes les mesures');
   const lignes = [];
-  for (const j of jours.slice().reverse()) {
-    lignes.push({ groupe: dateCourte(j, true) });
-    for (const m of l.filter((x) => x.date === j)) {
+  for (const b of r.blocs) {
+    const ms = S.mesuresBloc(r, b);
+    if (!ms.length) continue;
+    lignes.push({ groupe: `${b.moment === 'matin' ? 'Matin' : 'Soir'} · ${dateCourte(b.date, true)}${b.remplace ? ' · remplacé, hors moyenne' : ''}` });
+    for (const m of ms) {
       const ctx = [m.irregulier ? 'battement irrégulier signalé' : '', m.bras ? `bras ${m.bras === 'G' ? 'gauche' : 'droit'}` : '', ...(m.contexte || []), m.note ? `« ${m.note} »` : ''].filter(Boolean).join(' · ');
-      lignes.push([m.heure, { t: ta(m), gras: true }, m.pouls || '–', { t: ctx, couleur: m.irregulier ? '#9a4a3f' : undefined }]);
+      lignes.push([m.date !== b.date ? `${m.heure} (${dateCourte(m.date, false)})` : m.heure, { t: ta(m), gras: true }, m.pouls || '–', { t: ctx, couleur: m.irregulier ? '#9a4a3f' : undefined }]);
     }
   }
-  doc.tableau([{ titre: 'Heure', l: 0.7 }, { titre: 'Tension (mmHg)', l: 1.1, align: 'c' }, { titre: 'Pouls', l: 0.6, align: 'c' }, { titre: 'Contexte et note', l: 4 }], lignes);
-  doc.note('Mesures prises à domicile et notées dans l\'appli Sport. Matin : avant midi ; soir : à partir de 17 h. Ce document ne contient aucune interprétation.');
+  doc.tableau([{ titre: 'Heure', l: 0.9 }, { titre: 'Tension (mmHg)', l: 1.1, align: 'c' }, { titre: 'Pouls', l: 0.6, align: 'c' }, { titre: 'Contexte et note', l: 3.8 }], lignes, { taille: 8 });
+}
+
+/** PDF d'un ou plusieurs relevés ; mesures isolées en section à part, sur option. Aucune interprétation. */
+export function pdfReleves(ids, { isolees = false } = {}) {
+  const rs = ids.map((id) => S.releve(id)).filter(Boolean).sort((a, b) => a.debut.localeCompare(b.debut));
+  const fin = (r) => r.fin || aujourdhui();
+  const sous = rs.length ? `Règle des 3 · ${rs.length > 1 ? `${rs.length} relevés du ${dateNum(rs[0].debut)} au ${dateNum(fin(rs[rs.length - 1]))}` : `du ${dateNum(rs[0].debut)} au ${dateNum(fin(rs[0]))}`}` : 'Mesures isolées';
+  const doc = nouveau(rs.length > 1 ? "Relevés d'automesure tensionnelle" : "Relevé d'automesure tensionnelle", sous);
+  doc.texte('Protocole : 3 mesures le matin avant le petit-déjeuner et les médicaments, 3 le soir avant le coucher, 3 jours de suite, assis après 5 minutes de repos. Repères en automesure (ESC 2024), sur la moyenne : non élevée sous 120/70 · élevée de 120/70 à moins de 135/85 · hypertension à partir de 135/85 mmHg.', { taille: 8.2, couleur: GRIS });
+
+  if (rs.length > 1) {
+    doc.section('Comparaison des relevés');
+    const moys = rs.map((r) => ({ r, l: S.mesuresComptees(r) })).map(({ r, l }) => ({ r, moy: S.moyenneTension(l), matin: S.moyenneTension(l.filter((m) => momentDe(m) === 'matin')), soir: S.moyenneTension(l.filter((m) => momentDe(m) === 'soir')) }));
+    doc.tableau([{ titre: 'Relevé', l: 1.8 }, { titre: 'Statut', l: 0.9 }, { titre: 'Mesures', l: 0.7, align: 'c' }, { titre: 'Moyenne', l: 0.9, align: 'c' }, { titre: 'Matin', l: 0.8, align: 'c' }, { titre: 'Soir', l: 0.8, align: 'c' }, { titre: 'Pouls', l: 0.6, align: 'c' }],
+      moys.map(({ r, moy, matin, soir }) => [`${dateNum(r.debut)} → ${dateNum(fin(r))}`, { complet: 'complet', incomplet: 'incomplet', 'en-cours': 'en cours' }[r.statut] + (r.prolonge ? ', prolongé' : ''), moy?.n || 0, { t: ta(moy), gras: true }, ta(matin), ta(soir), moy?.pouls || '–']));
+    const avec = moys.filter((x) => x.moy);
+    if (avec.length > 1) {
+      doc.courbe({
+        series: [
+          { nom: 'Systolique', points: avec.map(({ r, moy }) => ({ x: ecart(rs[0].debut, r.debut), y: moy.sys })), couleur: SERIES[0] },
+          { nom: 'Diastolique', points: avec.map(({ r, moy }) => ({ x: ecart(rs[0].debut, r.debut), y: moy.dia })), couleur: SERIES[1] },
+        ],
+        etiquettesX: avec.map(({ r }) => ({ x: ecart(rs[0].debut, r.debut), t: dateCourte(r.debut, false) })), seuils: [{ y: 135, t: '135' }, { y: 85, t: '85' }], hauteur: 120,
+      });
+    }
+  }
+  rs.slice().reverse().forEach((r) => sectionReleve(doc, r, `Relevé du ${dateNum(r.debut)} au ${dateNum(fin(r))}`));
+
+  if (isolees) {
+    const l = S.mesuresIsolees().slice().reverse();
+    doc.section('Mesures isolées', 'hors protocole, non comptées dans les moyennes');
+    if (!l.length) doc.texte('Aucune.');
+    else {
+      doc.texte('Mesures prises en dehors des relevés, souvent parce que la personne ne se sentait pas bien.', { taille: 8.2, couleur: GRIS });
+      doc.tableau([{ titre: 'Date', l: 1.1 }, { titre: 'Heure', l: 0.6 }, { titre: 'Tension', l: 0.9, align: 'c' }, { titre: 'Pouls', l: 0.6, align: 'c' }, { titre: 'Symptômes', l: 1.7 }, { titre: 'Contexte et note', l: 2.2 }],
+        l.map((m) => [dateCourte(m.date, true), m.heure, { t: ta(m), gras: true }, m.pouls || '–', (m.symptomes || []).join(', '), [m.irregulier ? 'battement irrégulier signalé' : '', ...(m.contexte || []), m.note ? `« ${m.note} »` : ''].filter(Boolean).join(' · ')]), { taille: 8 });
+    }
+  }
+  doc.note('Mesures prises à domicile et notées dans l\'appli Sport. Ce document ne contient aucune interprétation.');
   return doc.octets();
 }
 
@@ -276,3 +297,59 @@ export function pdfMensurations() {
   }
   return doc.octets();
 }
+
+// --- Suivi de blessure -----------------------------------------------------------------
+
+const hm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
+
+/** Chronologie d'un suivi : points d'intensité (à l'heure), séances (tonnage, ressenti, note), activités libres. */
+export function pdfBlessure(b) {
+  const fin = b.fin || aujourdhui();
+  const jours = ecart(b.debut, fin) + 1;
+  const pic = Math.max(...b.points.map((x) => x.intensite), 0);
+  const prem = b.points[0], der = b.points[b.points.length - 1];
+  const doc = nouveau(`Suivi · ${b.nom}`, `du ${dateNum(b.debut)} au ${b.fin ? dateNum(b.fin) : `${dateNum(fin)} (en cours)`} · ${pluriel(jours, 'jour')}`);
+  const { seances, libres } = S.activiteEntre(b.debut, fin);
+
+  doc.section('En bref');
+  doc.chiffres([
+    { titre: 'Durée du suivi', valeur: pluriel(jours, 'jour'), sous: b.fin ? 'terminé' : 'en cours' },
+    { titre: 'Intensité', valeur: prem && der ? `de ${prem.intensite} à ${der.intensite} /10` : '–', sous: 'première et dernière note' },
+    { titre: 'Pic', valeur: `${pic}/10`, sous: pluriel(b.points.length, 'point') },
+    { titre: 'Séances pendant le suivi', valeur: String(seances.length), sous: libres.length ? `+ ${pluriel(libres.length, 'activité')} libre${libres.length > 1 ? 's' : ''}` : '' },
+  ]);
+  if (b.note) doc.texte(b.note, { taille: 8.8, couleur: GRIS });
+
+  if (b.points.length) {
+    doc.section('Intensité', '0 aucune douleur · 10 insupportable · carrés : séances');
+    const enJours = (date, heure) => ecart(b.debut, date) + (heure ? (Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5))) / 1440 : 0.5);
+    const dates = [...new Set([...b.points.map((x) => x.date), ...seances.map((x) => x.date)])].sort();
+    doc.courbe({
+      series: [{ points: b.points.map((x) => ({ x: enJours(x.date, x.heure), y: x.intensite })), couleur: '#b07a62' }],
+      bande: [...seances.map((x) => ({ x: enJours(x.date, hm(x.debut)), couleur: x.couleur })), ...libres.map((x) => ({ x: enJours(x.date, x.heureDebut), couleur: CLAIR_ACT }))],
+      etiquettesX: dates.map((d) => ({ x: ecart(b.debut, d) + 0.5, t: dateCourte(d, false) })), yMin: 0, yMax: 10, hauteur: 130,
+    });
+  }
+
+  // Chronologie : tout dans l'ordre du temps.
+  const evts = [
+    ...b.points.map((x) => ({ cle: `${x.date} ${x.heure || '12:00'}`, date: x.date, heure: x.heure || '', type: { t: `Douleur ${x.intensite}/10`, gras: true, couleur: '#8a5a45' }, detail: x.note || '' })),
+    ...seances.map((x) => {
+      const bi = bilan(x);
+      const d = [bi.tonnage ? `tonnage ${kg(Math.round(bi.tonnage))} kg` : '', bi.dureeSec ? `durée ${dureeSeance(bi.dureeSec)}` : '', x.ressenti ? `ressenti ${x.ressenti}/10` : '', x.note ? `« ${x.note} »` : ''].filter(Boolean).join(' · ');
+      return { cle: `${x.date} ${hm(x.debut) || '12:00'}`, date: x.date, heure: hm(x.debut), type: { t: `Séance ${x.nom}`, gras: true }, detail: `${x.programmeNom}${d ? ` · ${d}` : ''}` };
+    }),
+    ...libres.map((x) => ({ cle: `${x.date} ${x.heureDebut || '12:00'}`, date: x.date, heure: x.heureDebut || '', type: { t: x.nom, gras: true }, detail: ['activité libre', x.distance ? `${dec(x.distance)} km` : '', x.deplus ? `D+ ${x.deplus} m` : '', x.note ? `« ${x.note} »` : ''].filter(Boolean).join(' · ') })),
+  ].sort((a, c) => a.cle.localeCompare(c.cle));
+  doc.section('Chronologie');
+  const lignes = [];
+  let jour = null;
+  for (const e of evts) {
+    if (e.date !== jour) { jour = e.date; lignes.push({ groupe: `${dateCourte(e.date, true)} · jour ${ecart(b.debut, e.date) + 1}` }); }
+    lignes.push([e.heure, e.type, e.detail]);
+  }
+  doc.tableau([{ titre: 'Heure', l: 0.6 }, { titre: 'Quoi', l: 1.5 }, { titre: 'Détail', l: 4.2 }], lignes);
+  doc.note('Points notés par la personne (intensité ressentie de 0 à 10). Séances et activités issues de l\'appli Sport. Aucune interprétation.');
+  return doc.octets();
+}
+const CLAIR_ACT = '#b9c0c7';

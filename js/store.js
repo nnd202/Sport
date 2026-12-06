@@ -101,6 +101,159 @@ export function moyenneTension(l) {
   return { sys: moy('sys'), dia: moy('dia'), pouls: moy('pouls'), n: l.length };
 }
 
+// --- Relevés 3/3/3 (règle des 3, HAS) -----------------------------------------------------
+// Un relevé = 3 matins (avant petit-déjeuner et médicaments) + 3 soirs (avant le coucher), 3 mesures par bloc,
+// sur des jours consécutifs : 18 mesures. Il peut commencer un soir (soirs J1–J3, matins J2–J4).
+// Bloc manqué : on peut prolonger une fois d'un jour pour le remplacer (au plus un matin et un soir),
+// sinon le relevé est terminé « incomplet » avec la moyenne des mesures faites.
+// releves : [{ id, debut, parSoir, blocs: [{ date, moment, remplace? }], prolonge, statut: en-cours | complet | incomplet, fin }]
+// Mesure de relevé : m.releve = id, m.bloc = 'AAAA-MM-JJ|matin' (date du bloc ; m.date reste la vraie date).
+// Mesure isolée : sans m.releve ; m.symptomes = [] ; m.ancienne = true pour celles d'avant les relevés.
+
+export const releves = () => (sante().releves ||= []);
+export const releve = (id) => releves().find((r) => r.id === id);
+export const releveEnCours = () => releves().find((r) => r.statut === 'en-cours') || null;
+export const cleBloc = (b) => `${b.date}|${b.moment}`;
+const plusJours = (iso, j) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + j); return aujourdhui(d); };
+const ordreBloc = (a, b) => cleBloc(a).localeCompare(cleBloc(b)); // « matin » < « soir »
+
+export function blocsInitiaux(debut, parSoir) {
+  const l = [];
+  for (let i = 0; i < 3; i++) {
+    l.push({ date: plusJours(debut, i), moment: 'soir' });
+    l.push({ date: plusJours(debut, parSoir ? i + 1 : i), moment: 'matin' });
+  }
+  return l.sort(ordreBloc);
+}
+
+export function commencerReleve(debut, parSoir) {
+  const r = { id: uid('rv'), debut, parSoir: !!parSoir, blocs: blocsInitiaux(debut, parSoir), prolonge: false, statut: 'en-cours', fin: null };
+  releves().push(r);
+  enregistrer();
+  return r;
+}
+
+export const mesuresReleve = (r) => tensions().filter((m) => m.releve === r.id);
+export const mesuresBloc = (r, b) => mesuresReleve(r).filter((m) => m.bloc === cleBloc(b));
+/** Mesures qui comptent : sans celles d'un bloc manqué puis remplacé. */
+export function mesuresComptees(r) {
+  const rempl = new Set(r.blocs.filter((b) => b.remplace).map(cleBloc));
+  return mesuresReleve(r).filter((m) => !rempl.has(m.bloc));
+}
+export const mesuresIsolees = () => tensions().filter((m) => !m.releve);
+
+/** Jour auquel se rattache un bloc maintenant : un soir mesuré avant 5 h compte pour la veille. */
+export function jourDuBloc(moment, maintenant = new Date()) {
+  const d = new Date(maintenant);
+  if (moment === 'soir' && d.getHours() < 5) d.setDate(d.getDate() - 1);
+  return aujourdhui(d);
+}
+
+/** État d'un bloc : fait, en-cours (entamé, encore ouvert), a-faire (ouvert), a-venir, manque. */
+export function etatBloc(r, b, maintenant = new Date()) {
+  const n = mesuresBloc(r, b).length;
+  if (n >= 3) return { n, statut: 'fait' };
+  if (b.remplace) return { n, statut: 'manque' };
+  // Créneaux : le matin de 4 h à 14 h, le soir de 14 h à 5 h le lendemain (rattaché à la veille).
+  const h = new Date(maintenant).getHours();
+  const jour = jourDuBloc(b.moment, maintenant);
+  if (b.date < jour) return { n, statut: 'manque' };
+  if (b.date > jour) return { n, statut: 'a-venir' };
+  if (b.moment === 'matin' && h >= 14) return { n, statut: 'manque' };
+  if (b.moment === 'matin' && h < 4) return { n, statut: 'a-venir' };
+  if (b.moment === 'soir' && h >= 5 && h < 14) return { n, statut: 'a-venir' };
+  return { n, statut: n ? 'en-cours' : 'a-faire' };
+}
+
+/** Blocs qu'on peut mesurer maintenant (ouverts et pas finis). */
+export const blocsOuverts = (r, maintenant = new Date()) => r.blocs.filter((b) => ['a-faire', 'en-cours'].includes(etatBloc(r, b, maintenant).statut));
+export const blocsManques = (r, maintenant = new Date()) => r.blocs.filter((b) => !b.remplace && etatBloc(r, b, maintenant).statut === 'manque');
+
+/** Prolonger d'un jour : possible une fois, si au plus un matin et un soir manqués. */
+export function peutProlonger(r, maintenant = new Date()) {
+  const m = blocsManques(r, maintenant);
+  return !r.prolonge && m.length > 0 && m.filter((b) => b.moment === 'matin').length <= 1 && m.filter((b) => b.moment === 'soir').length <= 1;
+}
+export function prolongerReleve(r, maintenant = new Date()) {
+  if (!peutProlonger(r, maintenant)) return false;
+  for (const b of blocsManques(r, maintenant)) {
+    b.remplace = true;
+    // Le bloc de remplacement vient le lendemain du dernier bloc du même moment (un jour de plus au total).
+    const dernier = r.blocs.filter((x) => x.moment === b.moment).reduce((a, x) => (x.date > a ? x.date : a), '');
+    r.blocs.push({ date: plusJours(dernier, 1), moment: b.moment });
+  }
+  r.blocs.sort(ordreBloc);
+  r.prolonge = true;
+  enregistrer();
+  return true;
+}
+
+/** Met le statut à jour : complet dès que tous les blocs à faire sont faits. */
+export function majReleve(r) {
+  if (r.statut !== 'en-cours') return r;
+  if (r.blocs.filter((b) => !b.remplace).every((b) => mesuresBloc(r, b).length >= 3)) {
+    r.statut = 'complet';
+    r.fin = r.blocs.filter((b) => !b.remplace).reduce((a, b) => (b.date > a ? b.date : a), r.debut);
+    enregistrer();
+  }
+  return r;
+}
+export function terminerReleve(r) {
+  r.statut = 'incomplet';
+  const ms = mesuresReleve(r);
+  r.fin = ms.length ? ms.map((m) => m.bloc.split('|')[0]).sort().pop() : r.debut;
+  enregistrer();
+}
+/** Supprime un relevé et ses mesures. */
+export function supprimerReleve(id) {
+  const sa = sante();
+  sa.tension = sa.tension.filter((m) => m.releve !== id);
+  sa.releves = releves().filter((r) => r.id !== id);
+  enregistrer();
+}
+
+/** Mesures saisies avant les relevés : les séries qui forment 3 jours complets deviennent des relevés, le reste des mesures isolées. */
+export function migrerReleves() {
+  const sa = sante();
+  if (sa.relevesMigres) return 0;
+  const libres = sa.tension.filter((m) => !m.releve);
+  const blocDe = (m) => {
+    if (m.heure < '05:00') return { date: plusJours(m.date, -1), moment: 'soir' };
+    if (m.heure < '12:00') return { date: m.date, moment: 'matin' };
+    if (m.heure >= '17:00') return { date: m.date, moment: 'soir' };
+    return null;
+  };
+  const parBloc = new Map();
+  for (const m of libres.slice().sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure))) {
+    const b = blocDe(m);
+    if (!b) continue;
+    const k = cleBloc(b);
+    parBloc.set(k, [...(parBloc.get(k) || []), m]);
+  }
+  const plein = (b) => (parBloc.get(cleBloc(b)) || []).length >= 3;
+  const dates = [...new Set([...parBloc.keys()].map((k) => k.split('|')[0]))].sort();
+  const pris = new Set();
+  let n = 0;
+  for (const d of dates) {
+    for (const parSoir of [false, true]) {
+      const blocs = blocsInitiaux(d, parSoir);
+      if (blocs.some((b) => pris.has(cleBloc(b)) || !plein(b))) continue;
+      const r = { id: uid('rv'), debut: d, parSoir, blocs, prolonge: false, statut: 'complet', fin: blocs[blocs.length - 1].date, migre: true };
+      for (const b of blocs) {
+        pris.add(cleBloc(b));
+        for (const m of parBloc.get(cleBloc(b)).slice(0, 3)) { m.releve = r.id; m.bloc = cleBloc(b); }
+      }
+      releves().push(r);
+      n++;
+      break;
+    }
+  }
+  for (const m of sa.tension) if (!m.releve) m.ancienne = true;
+  sa.relevesMigres = true;
+  enregistrer();
+  return n;
+}
+
 /** Bilan des 3 derniers jours mesurés (règle des 3) : global, matin, soir. */
 export function bilanTension(nbJours = 3) {
   const l = tensions();
@@ -678,6 +831,29 @@ export function heureAffluence(s, moment, hm) {
   a.t = d.getTime();
   enregistrer();
 }
+/** Points facultatifs pendant la séance : s.affluence.points = [{ id, n, t, salle }]. */
+export function noterPointAffluence(s, n) {
+  const p = { id: uid('af'), n, t: Date.now(), salle: cleSalle() };
+  ((s.affluence ||= {}).points ||= []).push(p);
+  enregistrer();
+  return p;
+}
+export function modifierPointAffluence(s, id, { n, hm } = {}) {
+  const p = s.affluence?.points?.find((x) => x.id === id);
+  if (!p) return;
+  if (n != null) p.n = n;
+  if (hm) { const d = new Date(p.t); const [h, m] = hm.split(':').map(Number); d.setHours(h, m, 0, 0); p.t = d.getTime(); }
+  s.affluence.points.sort((a, b) => a.t - b.t);
+  enregistrer();
+}
+export function effacerPointAffluence(s, id) {
+  if (!s.affluence?.points) return;
+  s.affluence.points = s.affluence.points.filter((x) => x.id !== id);
+  if (!s.affluence.points.length) delete s.affluence.points;
+  if (!Object.keys(s.affluence).length) delete s.affluence;
+  enregistrer();
+}
+
 export function effacerAffluence(s, moment) {
   if (!s.affluence) return;
   delete s.affluence[moment];
@@ -701,18 +877,22 @@ export function frequentation(jour = aujourdhui()) {
   for (const s of etat.seances) {
     const a = s.affluence;
     if (!a) continue;
-    const pts = [a.arrivee, a.depart].filter((p) => p && p.salle === cle).sort((x, y) => x.t - y.t);
+    const pts = [a.arrivee, ...(a.points || []), a.depart].filter((p) => p && p.salle === cle).sort((x, y) => x.t - y.t);
     if (!pts.length || new Date(pts[0].t) < limite || (depuis && aujourdhui(new Date(pts[0].t)) < depuis)) continue;
     seances.push(s);
     const j = (new Date(pts[0].t).getDay() + 6) % 7;
-    const [p1, p2] = [pts[0], pts[pts.length - 1]];
-    const m1 = minute(p1.t), m2 = p2 === p1 ? m1 : minute(p2.t);
+    // Interpolation par morceaux entre les points successifs (arrivée, points du milieu, départ).
+    const ms = pts.map((p) => ({ m: minute(p.t), n: p.n }));
+    const premier = ms[0], dernier = ms[ms.length - 1];
     for (let k = 0; k < NB_CASES; k++) {
       const c = DEBUT_FRISE + (k + 0.5) * PAS_FRISE;
       let v = null;
-      if (m2 > m1 && c >= m1 && c <= m2) v = p1.n + ((p2.n - p1.n) * (c - m1)) / (m2 - m1);
-      else if (Math.abs(c - m1) <= PAS_FRISE) v = p1.n; // point seul : la case et ses voisines
-      else if (Math.abs(c - m2) <= PAS_FRISE) v = p2.n;
+      if (dernier.m > premier.m && c >= premier.m && c <= dernier.m) {
+        const i = ms.findIndex((q, idx) => idx < ms.length - 1 && c >= q.m && c <= ms[idx + 1].m);
+        const a = ms[i], b = ms[i + 1];
+        v = b.m > a.m ? a.n + ((b.n - a.n) * (c - a.m)) / (b.m - a.m) : a.n;
+      } else if (Math.abs(c - premier.m) <= PAS_FRISE) v = premier.n; // point seul : la case et ses voisines
+      else if (Math.abs(c - dernier.m) <= PAS_FRISE) v = dernier.n;
       if (v == null) continue;
       jours[j][k].n += 1; jours[j][k].somme += v;
     }

@@ -228,7 +228,7 @@ export class Mise {
     const entete = () => {
       const hs = colonnes.map((c, i) => couper(c.titre, ws[i] - 2 * pad, 7.6, true));
       const h = Math.max(...hs.map((l) => l.length)) * 7.6 * 1.25 + 7;
-      this.besoin(h + lh + 6);
+      this.besoin(h + lh * 2 + 16); // jamais un en-tête seul en bas de page
       colonnes.forEach((c, i) => hs[i].forEach((l, j) => {
         const x = c.align === 'd' ? xs[i] + ws[i] - pad : c.align === 'c' ? xs[i] + ws[i] / 2 : xs[i] + pad;
         p.texte(x, this.y + 8 + j * 7.6 * 1.25, l, { taille: 7.6, gras: true, couleur: GRIS, align: c.align || 'g' });
@@ -268,10 +268,11 @@ export class Mise {
    * Courbe. series : [{ points: [{ x, y }], couleur, epaisseur, tirets, marques, nom }].
    * etiquettesX : [{ x, t }] ; seuils : [{ y, t, couleur }] ; zones : [{ de, a, couleur }] (bandes horizontales).
    */
-  courbe({ series, etiquettesX = [], seuils = [], zones = [], hauteur = 150, yMin = null, yMax = null, formatY = fmt, titre = '', largeurPt = null, x0 = null }) {
+  courbe({ series, etiquettesX = [], seuils = [], zones = [], bande = [], hauteur = 150, yMin = null, yMax = null, formatY = fmt, titre = '', largeurPt = null, x0 = null }) {
     const p = this.pdf;
     const lgT = largeurPt || this.lg, gx = (x0 ?? this.m);
-    const haut = (titre ? 14 : 0) + hauteur + 18 + (series.some((s) => s.nom) ? 14 : 0);
+    const decal = bande.length ? 9 : 0; // petits carrés sous l'axe (séances…)
+    const haut = (titre ? 14 : 0) + hauteur + 18 + decal + (series.some((s) => s.nom) ? 14 : 0);
     if (x0 == null) { this.besoin(haut + 4); this.y += 4; }
     let y = this.y;
     if (titre) { p.texte(gx, y + 9, titre, { taille: 9, gras: true }); y += 14; }
@@ -283,7 +284,7 @@ export class Mise {
     const pas = pasRond(hi - lo, 4);
     lo = Math.floor(lo / pas) * pas; hi = Math.ceil(hi / pas) * pas;
     if (yMin == null && lo > 0 && tous.every((q) => q.y >= 0) && lo - pas < 0) lo = Math.max(0, lo);
-    const xsAll = tous.map((q) => q.x);
+    const xsAll = [...tous.map((q) => q.x), ...bande.map((q) => q.x)];
     const xa = Math.min(...xsAll), xb = Math.max(...xsAll);
     const gauche = gx + 34, droite = gx + lgT - 6, ht = y + 4, hb = y + 4 + hauteur;
     const X = (v) => (xb === xa ? (gauche + droite) / 2 : gauche + ((v - xa) / (xb - xa)) * (droite - gauche));
@@ -305,7 +306,7 @@ export class Mise {
     for (const e of etiquettesX) {
       const w = largeur(e.t, 6.8), x = Math.min(Math.max(X(e.x), gauche + w / 2), droite - w / 2);
       if (x - w / 2 < finPrec + 6) continue;
-      p.texte(x, hb + 11, e.t, { taille: 6.8, couleur: GRIS, align: 'c' });
+      p.texte(x, hb + 11 + decal, e.t, { taille: 6.8, couleur: GRIS, align: 'c' });
       finPrec = x + w / 2;
     }
     for (const s of series) {
@@ -313,7 +314,8 @@ export class Mise {
       p.polyligne(pts, { couleur: s.couleur || SERIES[0], epaisseur: s.epaisseur || 1.3, tirets: s.tirets });
       if (s.marques !== false && pts.length <= 60) for (const [x, yy] of pts) p.disque(x, yy, s.rayon || 1.7, { remplir: s.couleur || SERIES[0] });
     }
-    let yl = hb + 18;
+    for (const q of bande) p.rect(X(q.x) - 2.5, hb + 3, 5, 5, { remplir: q.couleur || CLAIR, rayon: 1 });
+    let yl = hb + 18 + decal;
     if (series.some((s) => s.nom)) {
       let x = gauche;
       for (const s of series.filter((q) => q.nom)) {

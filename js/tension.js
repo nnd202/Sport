@@ -35,7 +35,8 @@ const moyMesures = (l) => {
   return { n: l.length, sys: Math.round(moyenne(l.map((m) => m.sys))), dia: Math.round(moyenne(l.map((m) => m.dia))), pouls: avecPouls.length ? Math.round(moyenne(avecPouls.map((m) => m.pouls))) : null };
 };
 const decaler = (iso, j) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + j); return d.toISOString().slice(0, 10); };
-const moment = (m) => (m.heure < '12:00' ? 'matin' : m.heure >= '17:00' ? 'soir' : 'journee');
+// Dans un relevé, le moment vient du bloc ; sinon de l'heure.
+const moment = (m) => (m.bloc ? m.bloc.split('|')[1] : m.heure < '12:00' ? 'matin' : m.heure >= '17:00' ? 'soir' : 'journee');
 
 /**
  * Lecture sur les nbJours derniers jours (jusqu'à aujourd'hui).
@@ -43,7 +44,11 @@ const moment = (m) => (m.heure < '12:00' ? 'matin' : m.heure >= '17:00' ? 'soir'
  */
 export function lecture(toutes, { nbJours = 7, aujourdhui, joursSeance = new Set() }) {
   const de = decaler(aujourdhui, -(nbJours - 1));
-  const l = toutes.filter((m) => m.date >= de && m.date <= aujourdhui);
+  return lectureListe(toutes.filter((m) => m.date >= de && m.date <= aujourdhui), { toutes, aujourdhui, joursSeance, de });
+}
+
+/** Lecture d'une liste de mesures (un relevé) ; toutes : historique pour la tendance du pouls. */
+export function lectureListe(l, { toutes = l, aujourdhui, joursSeance = new Set(), de = l[0]?.date }) {
   const res = { de, n: l.length, alertes: [], pistes: [], contextes: [] };
   if (l.length < 3) return { ...res, insuffisant: true };
   const moy = moyMesures(l);
@@ -79,7 +84,7 @@ export function lecture(toutes, { nbJours = 7, aujourdhui, joursSeance = new Set
 
   // Variabilité entre mesures rapprochées (même jour, même moment).
   const groupes = new Map();
-  for (const m of l) { const k = m.serie || `${m.date}-${moment(m)}`; groupes.set(k, [...(groupes.get(k) || []), m]); }
+  for (const m of l) { const k = m.bloc || m.serie || `${m.date}-${moment(m)}`; groupes.set(k, [...(groupes.get(k) || []), m]); }
   const ecarts = [...groupes.values()].filter((g) => g.length > 1).map((g) => Math.max(...g.map((m) => m.sys)) - Math.min(...g.map((m) => m.sys)));
   if (ecarts.length) {
     const e = Math.round(moyenne(ecarts));

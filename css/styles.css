@@ -813,3 +813,54 @@ p.ta-calculs { margin: 2px 0 4px; min-height: 17px; }
 .affluence-heure { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 9px; font-size: 13px; color: var(--texte-2); }
 .affluence-heure b { font-variant-numeric: tabular-nums; color: var(--texte); }
 .affluence-heure .lien { font-size: 13px; }
+.affluence-milieu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; color: var(--texte-2); }
+.affluence-milieu > span { margin-right: 2px; }
+.affluence-milieu .puce { padding: 5px 9px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* Relevé 3/3/3 */
+.carte-releve { background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 14px 14px 12px; margin-bottom: 12px; }
+.carte-releve.en-cours { border: 1.5px solid color-mix(in srgb, var(--b) 45%, transparent); }
+.cr-titre { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.cr-titre small { font-size: 12.5px; font-weight: 500; color: var(--texte-2); }
+.cr-titre .lien { margin-left: auto; font-size: 13px; font-weight: 600; }
+.carte-releve .btn-large { width: 100%; margin-top: 8px; }
+.cr-actions { display: flex; gap: 8px; margin: 6px 0 2px; }
+.cr-actions .btn { flex: 1; }
+.cr-moyenne { margin: 10px 0 0; font-size: 13.5px; color: var(--texte-2); text-align: center; }
+.cr-moyenne b { color: var(--texte); }
+.cr-dernier { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 0; margin: 2px 0 2px; border-top: 1px solid var(--trait); border-bottom: 1px solid var(--trait); font-size: 13.5px; color: var(--texte-2); text-align: left; }
+.cr-dernier span { flex: 1; }
+.cr-dernier b { color: var(--texte); font-size: 15px; }
+.cr-dernier svg { width: 16px; height: 16px; }
+.grille-releve { width: 100%; border-collapse: separate; border-spacing: 4px; table-layout: fixed; margin: 2px -4px 4px; width: calc(100% + 8px); }
+.grille-releve th { font-size: 12px; font-weight: 600; color: var(--texte-2); text-align: center; padding: 0 0 2px; }
+.grille-releve thead th small { display: block; font-weight: 500; font-size: 10.5px; color: var(--texte-3); }
+.grille-releve thead th.auj { color: var(--b); }
+.grille-releve thead th.auj small { color: var(--b); }
+.grille-releve tbody th { width: 44px; text-align: left; font-size: 12.5px; }
+.grille-releve thead th:first-child { width: 44px; }
+.grille-releve td { padding: 0; vertical-align: top; }
+.grille-releve td.vide { background: repeating-linear-gradient(45deg, transparent 0 5px, var(--trait) 5px 6px); border-radius: 10px; opacity: .5; }
+.gr-bloc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 40px; border-radius: 10px; background: var(--fond); border: 1.5px solid var(--trait); padding: 5px 2px; }
+.gr-bloc small { font-size: 10px; color: var(--texte-3); line-height: 1; }
+.gr-points { display: flex; gap: 4px; }
+.gr-points i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #b8c2c9; }
+.gr-points i.plein { background: var(--b); border-color: var(--b); }
+.gr-bloc.st-fait { background: color-mix(in srgb, var(--b) 12%, #fff); border-color: color-mix(in srgb, var(--b) 40%, transparent); }
+.gr-bloc.st-a-faire, .gr-bloc.st-en-cours { border-color: var(--b); border-style: dashed; }
+.gr-bloc.st-manque { background: #fbf3e2; border-color: #ead39f; }
+.gr-bloc.remplace { opacity: .6; }
+.gr-valeurs { display: flex; flex-direction: column; align-items: center; font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.35; }
+.gr-valeurs i { font-style: normal; }
+.etiquette.statut-complet { background: #dcefe8; color: #2f6b5a; }
+.etiquette.statut-incomplet { background: #f6ead0; color: #8a6418; }
+.encart-isolees { border: 1.5px dashed var(--trait); border-radius: var(--rayon); padding: 12px 14px 12px; margin: 18px 0 10px; }
+.ei-titre { margin: 0 0 2px; font-size: 15px; font-weight: 700; color: var(--texte-2); }
+.encart-isolees .btn-large { width: 100%; margin-top: 8px; }
+.ei-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.ei-stats span { display: flex; flex-direction: column; background: var(--fond); border-radius: 10px; padding: 7px 8px; }
+.ei-stats small { font-size: 11px; color: var(--texte-3); }
+.ei-stats b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.encart-isolees .historique { margin: 4px 0 0; }
+.ta-symptomes { display: block; font-size: 12.5px; color: #8a5a45; }
+.ta-heure.avec-date { width: 50px; font-size: 12px; line-height: 1.3; }
