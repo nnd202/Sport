@@ -7,6 +7,7 @@ import * as N from './nutriments.js';
 let base = null, chargement = null;
 const sansAccents = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae');
 // Mots courants qui n'ont pas le nom de la table : « yaourt de soja » = « dessert au soja, fermenté ».
+const PETITS = new Set(['de', 'du', 'des', 'd', 'la', 'le', 'les', 'l', 'au', 'aux', 'a', 'et', 'en', 'un', 'une']);
 const AUSSI = { yaourt: ['yaourt', 'yoghourt', 'fermente'], yogourt: ['yaourt', 'fermente'], lait: ['lait', 'boisson'], graines: ['graine'], oeufs: ['oeuf'] };
 
 /** Charge la base (une fois). Résout { cles, aliments: Map(code → { code, nom, grp, v, src }) }. */
@@ -157,14 +158,16 @@ export function depassements(cov, routine, nut) {
 
 /** Recherche dans la base et les aliments perso (sans accents, tous les mots). */
 export function chercher(q, nut, max = 40) {
-  const mots = sansAccents(q).split(/\s+/).filter(Boolean);
+  // Petits mots ignorés (« graines de courge » = « Courge, graine ») ; pluriels ramenés au singulier.
+  const mots = sansAccents(q).split(/[\s,'’-]+/).filter((m) => m && !PETITS.has(m));
   if (!mots.length) return [];
-  const ok = (cle) => mots.every((m) => (AUSSI[m] || [m]).some((x) => cle.includes(x)));
+  const formes = (m) => AUSSI[m] || [m, ...(m.length > 3 && /[sx]$/.test(m) ? [m.slice(0, -1)] : [])];
+  const ok = (cle) => mots.every((m) => formes(m).some((x) => cle.includes(x)));
   const perso = nut.perso.filter((p) => ok(sansAccents(p.nom))).map((p) => ({ type: 'aliment', ref: p.id, nom: p.nom, perso: true }));
   const l = [];
   for (const a of base?.aliments.values() || []) {
     if (!ok(a.cle)) continue;
-    l.push({ type: 'aliment', ref: a.code, nom: a.nom, rang: (AUSSI[mots[0]] || [mots[0]]).some((x) => a.cle.startsWith(x)) ? 0 : 1, long: a.nom.length });
+    l.push({ type: 'aliment', ref: a.code, nom: a.nom, rang: formes(mots[0]).some((x) => a.cle.startsWith(x)) ? 0 : 1, long: a.nom.length });
   }
   l.sort((a, b) => a.rang - b.rang || a.long - b.long);
   return [...perso, ...l].slice(0, max);
