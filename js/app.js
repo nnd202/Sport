@@ -2368,6 +2368,23 @@ function equilibreHtml(cov) {
   const e = R.equilibre(cov);
   if (!e) return '';
   const ge = (x) => (x ? '≥ ' : '');
+  const nut = S.nutrition();
+  // Ce qui l'apporte : les éléments de la routine, du plus gros au plus petit.
+  const apports = (cle, unite = 'g', titre = '') => {
+    const c = cov[cle];
+    if (!c?.contributions.length) return `<p class="aide">${titre ? `${titre} : ` : ''}rien dans ta routine n'en apporte.</p>`;
+    // Pour un assemblage : le détail par ingrédient (qui, dans le mélange, en apporte le plus).
+    const detail = (el, valeur) => {
+      if (el.type !== 'assemblage') return '';
+      const a = nut.assemblages.find((x) => x.id === el.ref);
+      if (!a) return '';
+      const parts = a.ingredients.map((ing) => ({ nom: R.nomDe({ type: ing.type || 'aliment', ref: ing.ref }, nut), x: (R.composition(ing.type || 'aliment', ing.ref, nut)?.v[cle] || 0) * (ing.g || 0) }));
+      const tot = parts.reduce((t, p) => t + p.x, 0);
+      if (!tot) return '';
+      return `<small class="eq-ingr">${parts.filter((p) => p.x > 0).sort((p, q) => q.x - p.x).map((p) => `${esc(p.nom.split(',')[0])} ${fmtNut((valeur * p.x) / tot)} ${unite}`).join(' · ')}</small>`;
+    };
+    return `${titre ? `<p class="eq-sous">${titre}</p>` : ''}<ul class="contributions">${c.contributions.slice(0, 6).map(({ el, valeur }) => `<li><span>${esc(R.nomDe(el, nut))}${detail(el, valeur)}</span><b>${fmtNut(valeur)} ${unite}</b><small>${Math.round((valeur / c.total) * 100)} %</small></li>`).join('')}</ul>`;
+  };
   const echelle = 70; // la barre des parts va de 0 à 70 %
   const part = (p) => `<div class="eq-part">
       <span class="eq-nom"><i style="background:${p.couleur}"></i>${p.nom}</span>
@@ -2378,11 +2395,11 @@ function equilibreHtml(cov) {
     const z = R.zoneLimite(l.valeur, l.limite);
     const pct = (l.valeur / l.limite) * 100;
     const val = l.cle === 'ags' ? `${l.valeur.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : `${fmtNut(l.valeur)} ${l.unite}`;
-    return `<div class="eq-limite">
+    return `<details class="eq-detail"><summary class="eq-limite">
       <span class="eq-nom">${l.nom}${l.indicatif ? ' <small>indicatif</small>' : ''}</span>
       <span class="jc jc-${z.cle}"><span class="jc-barre"><i style="width:${Math.min(100, pct)}%"></i></span><small>${ge(l.incomplet && z.cle !== 'faible')}${val}</small></span>
       <small class="eq-repere">${esc(l.texte)}${l.grammes != null ? ` · ${fmtNut(l.grammes)} g par jour` : ''}</small>
-    </div>`;
+    </summary>${apports(l.cle, R.UNITES[l.cle])}</details>`;
   };
   const o = e.omega;
   return `<div class="carte-graphe equilibre">
@@ -2395,13 +2412,13 @@ function equilibreHtml(cov) {
     ${e.limites.map(limite).join('')}
     ${e.familles.length ? `<p class="titre-choix">Les graisses <small>${fmtNut(e.lipides)} g par jour</small></p>
       <div class="eq-pile">${e.familles.map((f, i) => `<i style="width:${f.pct}%;background:${['#d99a7c', '#e3be6d', '#6fbfa5'][i]}"></i>`).join('')}</div>
-      <div class="eq-familles">${e.familles.map((f, i) => `<span><i style="background:${['#d99a7c', '#e3be6d', '#6fbfa5'][i]}"></i>${f.nom} <b>${ge(f.incomplet)}${Math.round(f.pct)} %</b><small>${fmtNut(f.g)} g</small></span>`).join('')}</div>
-      <div class="eq-omega">
+      ${e.familles.map((f, i) => `<details class="eq-detail"><summary class="eq-famille"><i style="background:${['#d99a7c', '#e3be6d', '#6fbfa5'][i]}"></i><span>${f.nom}</span><b>${ge(f.incomplet)}${Math.round(f.pct)} %</b><small>${fmtNut(f.g)} g</small></summary>${apports(f.cle)}</details>`).join('')}
+      <details class="eq-detail"><summary class="eq-omega">
         <span>Oméga-6 / oméga-3 <small>linoléique / alpha-linolénique</small></span>
         <b class="${o.ratio != null && o.ratio > 5 ? 'eq-haut' : ''}">${o.ratio != null ? `${fmtNut(o.ratio)} pour 1` : '—'}</b>
-      </div>
+      </summary>${apports('la', 'g', 'Oméga-6')}${apports('ala', 'g', 'Oméga-3')}</details>
       <p class="aide">Repère Anses : oméga-6 vers 4 % de l'énergie, oméga-3 vers 1 %, soit un rapport de 5 pour 1 au plus. Ici : ${fmtNut(o.laPct)} % et ${fmtNut(o.alaPct)} %. Les graines de tournesol, de courge et de sésame font monter les oméga-6 ; le lin, la chia, la noix et le colza apportent les oméga-3.</p>` : ''}
-    <p class="aide">Calculé sur ta routine seule : un dépassement y est déjà un vrai signal ; un bon équilibre ne dit rien du reste de ce que tu manges.</p>
+    <p class="aide">Touche une ligne pour voir les aliments qui l'apportent. Calculé sur ta routine seule : un dépassement y est déjà un vrai signal ; un bon équilibre ne dit rien du reste de ce que tu manges.</p>
   </div>`;
 }
 
