@@ -9,6 +9,7 @@ import * as N from './nutriments.js';
 import * as D from './documents.js';
 import * as TA from './tension.js';
 import * as R from './routine.js';
+import * as C from './contaminants.js';
 
 const majuscule = (t) => { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
@@ -2236,6 +2237,7 @@ function vueNutriment(n) {
   const ligneSource = ([aliment, portion, apport, precision]) => {
     const pct = apport != null && b.valeur ? Math.round((apport / b.valeur) * 100) : null;
     return `<li class="source-nut">
+      <button class="sn-ajout" data-action="source-routine" data-q="${esc(aliment)}" data-portion="${esc(portion)}" aria-label="Essayer ${esc(aliment)} dans ma routine">${I.plus}</button>
       <span class="sn-texte"><strong>${esc(aliment)}</strong><small>${esc(portion)}</small></span>
       <span class="sn-val">${apport != null ? `<span class="sn-qte"><b>${nombreFr(apport)}</b> ${n.besoin.unite}</span>` : `<em>${esc(precision || '')}</em>`}
         ${pct != null ? `<span class="jauge" title="${pct} %"><i style="width:${Math.min(100, pct)}%"></i></span><small>${pct > 100 ? `${(pct / 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ×` : `${pct} %`}${b.type === 'max' ? ' de la limite' : ''}</small>` : precision && apport != null ? `<small>${esc(precision)}</small>` : ''}</span>
@@ -2261,7 +2263,7 @@ function vueNutriment(n) {
     <div class="roles-nut">${n.roles.map((r) => `<span class="etiquette" style="--c:${f.couleur}">${N.ROLES[r]}</span>`).join('')}</div>
     ${R.suivi(n.id) ? '<div data-routine-nut><p class="aide centre">Calcul de ta couverture…</p></div>' : ''}
     <div class="carte-texte"><p class="graphe-titre">Son rôle</p><p>${esc(n.role)}</p></div>
-    <div class="carte-texte"><p class="graphe-titre">Où le trouver <small>par portion · part du besoin du jour</small></p>
+    <div class="carte-texte"><p class="graphe-titre">Où le trouver, en portion courante <small>part du besoin du jour · + pour l'essayer dans ta routine</small></p>
       <ul class="sources-nut">${n.sources.map(ligneSource).join('')}</ul></div>
     ${n.attention ? `<div class="carte-texte attention" style="--c:${f.couleur}"><p class="graphe-titre">Bon à savoir</p><p>${esc(n.attention)}</p></div>` : ''}
     ${n.sport ? `<div class="carte-texte"><p class="graphe-titre">${I.haltere || ''} Côté sport</p><p>${esc(n.sport)}</p></div>` : ''}
@@ -2356,9 +2358,92 @@ function vueRoutine() {
     <div data-routine><p class="vide">Chargement de la base d'aliments…</p></div>`;
   R.chargerBase().then(() => {
     const zone = app.querySelector('[data-routine]');
-    if (zone) zone.innerHTML = contenuRoutine();
+    if (zone) { zone.innerHTML = contenuRoutine(); remplirContaminants(); }
   }).catch(() => { const zone = app.querySelector('[data-routine]'); if (zone) zone.innerHTML = '<p class="vide">La base d\'aliments n\'a pas pu être chargée. Vérifie la connexion puis recharge.</p>'; });
   window.scrollTo(0, 0);
+}
+
+/** Encart Équilibre : parts de l'énergie, limites (sel, sucres, saturés, cholestérol), détail des graisses. */
+function equilibreHtml(cov) {
+  const e = R.equilibre(cov);
+  if (!e) return '';
+  const ge = (x) => (x ? '≥ ' : '');
+  const echelle = 70; // la barre des parts va de 0 à 70 %
+  const part = (p) => `<div class="eq-part">
+      <span class="eq-nom"><i style="background:${p.couleur}"></i>${p.nom}</span>
+      <span class="eq-barre">${p.min != null ? `<b class="eq-bande" style="left:${(p.min / echelle) * 100}%;width:${((p.max - p.min) / echelle) * 100}%"></b>` : ''}<i style="left:${Math.min(100, (p.pct / echelle) * 100)}%;background:${p.couleur}"></i></span>
+      <span class="eq-val"><b>${Math.round(p.pct)} %</b>${p.min != null ? `<small>${p.min}–${p.max} %</small>` : ''}</span>
+    </div>`;
+  const limite = (l) => {
+    const z = R.zoneLimite(l.valeur, l.limite);
+    const pct = (l.valeur / l.limite) * 100;
+    const val = l.cle === 'ags' ? `${l.valeur.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : `${fmtNut(l.valeur)} ${l.unite}`;
+    return `<div class="eq-limite">
+      <span class="eq-nom">${l.nom}${l.indicatif ? ' <small>indicatif</small>' : ''}</span>
+      <span class="jc jc-${z.cle}"><span class="jc-barre"><i style="width:${Math.min(100, pct)}%"></i></span><small>${ge(l.incomplet && z.cle !== 'faible')}${val}</small></span>
+      <small class="eq-repere">${esc(l.texte)}${l.grammes != null ? ` · ${fmtNut(l.grammes)} g par jour` : ''}</small>
+    </div>`;
+  };
+  const o = e.omega;
+  return `<div class="carte-graphe equilibre">
+    <p class="graphe-titre">Équilibre <small>sur ${Math.round(e.energie)} kcal par jour de ta routine</small></p>
+    <p class="titre-choix">Part de l'énergie</p>
+    <div class="eq-pile">${e.parts.map((p) => `<i style="width:${p.pct}%;background:${p.couleur}" title="${p.nom}"></i>`).join('')}</div>
+    ${e.parts.map(part).join('')}
+    <p class="aide">Zone grise : fourchette conseillée par l'Anses pour un adulte. Fibres comptées à 2 kcal par gramme.</p>
+    <p class="titre-choix">À ne pas dépasser</p>
+    ${e.limites.map(limite).join('')}
+    ${e.familles.length ? `<p class="titre-choix">Les graisses <small>${fmtNut(e.lipides)} g par jour</small></p>
+      <div class="eq-pile">${e.familles.map((f, i) => `<i style="width:${f.pct}%;background:${['#d99a7c', '#e3be6d', '#6fbfa5'][i]}"></i>`).join('')}</div>
+      <div class="eq-familles">${e.familles.map((f, i) => `<span><i style="background:${['#d99a7c', '#e3be6d', '#6fbfa5'][i]}"></i>${f.nom} <b>${ge(f.incomplet)}${Math.round(f.pct)} %</b><small>${fmtNut(f.g)} g</small></span>`).join('')}</div>
+      <div class="eq-omega">
+        <span>Oméga-6 / oméga-3 <small>linoléique / alpha-linolénique</small></span>
+        <b class="${o.ratio != null && o.ratio > 5 ? 'eq-haut' : ''}">${o.ratio != null ? `${fmtNut(o.ratio)} pour 1` : '—'}</b>
+      </div>
+      <p class="aide">Repère Anses : oméga-6 vers 4 % de l'énergie, oméga-3 vers 1 %, soit un rapport de 5 pour 1 au plus. Ici : ${fmtNut(o.laPct)} % et ${fmtNut(o.alaPct)} %. Les graines de tournesol, de courge et de sésame font monter les oméga-6 ; le lin, la chia, la noix et le colza apportent les oméga-3.</p>` : ''}
+    <p class="aide">Calculé sur ta routine seule : un dépassement y est déjà un vrai signal ; un bon équilibre ne dit rien du reste de ce que tu manges.</p>
+  </div>`;
+}
+
+/** Remplit l'encart Contaminants de la page routine (données chargées à la demande). */
+function remplirContaminants() {
+  const z = app.querySelector('[data-contaminants]');
+  if (!z) return;
+  C.charger().then(() => { if (z.isConnected) z.innerHTML = contaminantsHtml(); }).catch(() => { z.innerHTML = ''; });
+}
+
+function contaminantsHtml() {
+  const nut = S.nutrition();
+  const poids = poidsActuel();
+  const r = C.exposition(nut.routine, nut, poids);
+  if (!r) return '';
+  const ligne = (m) => {
+    const pct = Math.round(m.part * 100), pctH = Math.round(m.partHaut * 100);
+    const z = { faible: 'ok', modere: 'juste', eleve: 'faible' }[m.niveau.cle];
+    const hautUtile = m.partHaut > m.part * 1.5 && pctH - pct >= 5;
+    return `<details class="ct-metal">
+      <summary>
+        <span class="ct-nom">${m.nom}</span>
+        <span class="jc jc-${z}"><span class="jc-barre"><i style="width:${Math.min(100, pct)}%"></i>${hautUtile ? `<b class="ct-haut" style="left:${Math.min(100, pctH)}%"></b>` : ''}</span><small>${pct} %</small></span>
+        <span class="ct-niveau ct-${m.niveau.cle}">${m.niveau.t}</span>
+      </summary>
+      <div class="ct-detail">
+        <p>${m.type === 'dose' ? `Ta routine : <b>${pct} %</b> de la dose tolérable` : `Ta routine : <b>${pct} %</b> de l'exposition moyenne d'un adulte`}, soit ≈ ${fmtNut(m.ugJour)} µg par jour (${fmtNut(m.est)} µg par kg).</p>
+        ${hautUtile ? `<p>Scénario haut, si tes graines, ton riz ou ton chocolat atteignaient tous le plafond légal européen (rare) : <b>${pctH} %</b>.</p>` : ''}
+        ${m.contributions.length ? `<ul class="contributions">${m.contributions.slice(0, 5).map(({ el, valeur }) => `<li><span>${esc(R.nomDe(el, nut))}</span><b>${fmtNut(valeur)} µg</b><small>${Math.round((valeur / m.ugJour) * 100)} %</small></li>`).join('')}</ul>` : ''}
+        <p class="aide">${esc(m.role)}</p>
+        <p class="aide"><b>Pour réduire :</b> ${esc(m.conseil)}</p>
+        <p class="aide">Repère : ${esc(m.texteRepere)}.</p>
+      </div>
+    </details>`;
+  };
+  return `<div class="carte-graphe contaminants">
+    <p class="graphe-titre">Contaminants <small>métaux · estimation par famille d'aliments</small></p>
+    ${r.metaux.map(ligne).join('')}
+    ${r.nonCouverts.length ? `<p class="aide">Non comptés (pas de données) : ${r.nonCouverts.map((el) => esc(R.nomDe(el, nut))).join(', ')}. ${nut.routine.some((el) => nut.perso.some((p) => p.id === el.ref)) ? 'Pour un aliment perso, choisis sa famille dans sa fiche. ' : ''}</p>` : ''}
+    <p class="aide">Barre : part de la dose tolérable, pour ${fmtNut(poids || 75)} kg (faible sous 25 %, élevé au-delà de 60 %). Plomb et arsenic n'ont pas de dose sans risque : la barre compare alors ta routine à ce qu'un adulte moyen reçoit de toute son alimentation. Trait : scénario haut. Seule ta routine est comptée : le reste de ce que tu manges et l'eau s'y ajoutent.</p>
+    <p class="aide">Moyennes mesurées par l'Anses (EAT3, 2026 ; arsenic : EAT2, 2011, dont 70 % compté comme inorganique selon l'EFSA) sur des aliments tels que consommés ; d'un produit à l'autre, les teneurs varient souvent d'un facteur 10. Compléments non comptés. Algues non couvertes : certaines (hijiki) sont très riches en arsenic.</p>
+  </div>`;
 }
 
 function contenuRoutine() {
@@ -2386,7 +2471,7 @@ function contenuRoutine() {
         return `<button class="ligne-couv" data-action="nutriment" data-id="${n.id}" style="--c:${f.couleur}"><b>${esc(n.symbole)}</b><span>${esc(n.nom)}</span>${jaugeCouverture(c, { ancien: covA?.get(n.id)?.pct })}</button>`;
       }).join('')}`).join('')}
       <p class="aide">Barre : part du besoin du jour (Anses). « ≥ » : certains aliments n'ont pas de valeur pour ce nutriment. ${covA ? 'Trait : la version comparée.' : ''}</p>
-    </div>` : '<p class="vide">Ajoute les aliments que tu manges régulièrement, avec une portion habituelle et leur fréquence. La couverture apparaîtra ici.</p>'}
+    </div>${equilibreHtml(cov.brut)}<div data-contaminants></div>` : '<p class="vide">Ajoute les aliments que tu manges régulièrement, avec une portion habituelle et leur fréquence. La couverture apparaîtra ici.</p>'}
     ${nut.routine.length ? `<h3 class="titre-section">Mes aliments</h3><ul class="historique">${nut.routine.map(ligne).join('')}</ul>` : ''}
     ${nut.assemblages.length ? `<h3 class="titre-section">Mes assemblages</h3><ul class="historique">${nut.assemblages.map((a) => `<li><button class="ligne-histo" data-action="assemblage" data-id="${a.id}"><span class="histo-texte"><strong>${I.bol}${esc(a.nom)}</strong><small>${a.ingredients.length} ingrédient${a.ingredients.length > 1 ? 's' : ''} · ${fmtNut(a.ingredients.reduce((s, x) => s + (x.g || 0), 0))} g en tout</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
     ${nut.complements.length ? `<h3 class="titre-section">Mes compléments</h3><ul class="historique">${nut.complements.map((c) => `<li><button class="ligne-histo" data-action="complement" data-id="${c.id}"><span class="histo-texte"><strong>${I.gelule}${esc(c.nom)}</strong><small>${Object.entries(c.valeurs).filter(([, v]) => v).map(([k, v]) => `${R.NOMS_CLES[k]} ${fmtNut(v)} ${R.UNITES[k]}`).join(' · ') || 'aucune valeur'} par prise</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
@@ -2397,11 +2482,11 @@ function contenuRoutine() {
 }
 
 /** Choisir un aliment (base, perso) ou un assemblage. apres({ type, ref }). */
-function fenetreChoixAliment(apres, { titre = 'Ajouter un aliment', assemblages = true } = {}) {
+function fenetreChoixAliment(apres, { titre = 'Ajouter un aliment', assemblages = true, q: q0 = '' } = {}) {
   ouvrirFenetre(`
     <div class="choix-aliment">
       <h2>${titre}</h2>
-      <label class="recherche">${I.loupe}<input type="search" data-q placeholder="amandes, curcuma, lentilles…" autocomplete="off" autocapitalize="off"></label>
+      <label class="recherche">${I.loupe}<input type="search" data-q placeholder="amandes, curcuma, lentilles…" autocomplete="off" autocapitalize="off" value="${esc(q0)}"></label>
       <ul class="resultats" data-res><li class="aide">Chargement de la base…</li></ul>
       <div class="actions-sec"><button type="button" class="lien" data-f="perso">${I.plus} Créer un aliment perso (valeurs de l'étiquette)</button></div>
     </div>`);
@@ -2449,7 +2534,7 @@ function fenetreElement(cand, el = null) {
   const deja = !el && nut.routine.find((x) => x.type === type && x.ref === ref);
   if (deja) return fenetreElement(null, deja);
   const idee = nut.idees.find((x) => x.type === type && x.ref === ref);
-  const v = el || { type, ref, g: idee?.g || (type === 'complement' ? null : 100), prises: 1, frequence: idee?.frequence || { n: 7, par: 'semaine' } };
+  const v = el || { type, ref, g: cand?.g || idee?.g || (type === 'complement' ? null : 100), prises: 1, frequence: idee?.frequence || { n: 7, par: 'semaine' } };
   const nom = R.nomDe({ type, ref }, nut);
   const compl = type === 'complement';
   ouvrirFenetre(`
@@ -2511,6 +2596,14 @@ function fenetreElement(cand, el = null) {
   f.querySelector('[data-f="oublier"]')?.addEventListener('click', () => { S.retirerIdee(type, ref); fermer(); toast('Idée oubliée'); rafraichirNutrition(); });
 }
 
+/** Grammes d'une portion écrite : « 1 moyenne (80 g) » → 80 ; « 250 ml » → 250 ; « 1 l » → 1000. */
+function grammesPortion(t) {
+  const m = String(t || '').match(/(\d+(?:[,.]\d+)?)\s*(g|ml|l)\b/);
+  if (!m) return null;
+  const n = num(m[1]);
+  return m[2] === 'l' ? n * 1000 : n;
+}
+
 function rafraichirNutrition() {
   if (location.hash === '#/nutrition/routine') return vueRoutine();
   if (location.hash === '#/nutrition') return vueNutrition();
@@ -2522,11 +2615,11 @@ function rafraichirNutrition() {
 
 // Champs de valeurs (aliment perso, correction, complément).
 const GROUPES_CLES = [
-  ['Énergie et macronutriments', ['kcal', 'proteines', 'glucides', 'lipides', 'fibres']],
-  ['Acides gras', ['ala', 'epa', 'dha', 'la']],
+  ['Énergie et macronutriments', ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel']],
+  ['Acides gras', ['agmi', 'agpi', 'ala', 'epa', 'dha', 'la', 'cholesterol']],
   ['Vitamines', ['a', 'retinol', 'd', 'e', 'k', 'b1', 'b2', 'b3', 'b5', 'b6', 'b8', 'b9', 'b12', 'c']],
   ['Minéraux et oligo-éléments', ['ca', 'mg', 'k-min', 'p', 'fe', 'zn', 'i', 'se', 'cu', 'na']],
-  ['Autres', ['choline']],
+  ['Autres', ['choline', 'alcool']],
 ];
 function champsValeurs(valeurs, { origine = null, src = {} } = {}) {
   return GROUPES_CLES.map(([titre, cles]) => `<p class="titre-choix">${titre}</p><div class="champs-valeurs">${cles.map((k) => {
@@ -2595,19 +2688,26 @@ function fenetrePerso(p, apres = null) {
       <label class="champ"><span>Nom</span><input name="nom" value="${esc(v.nom)}" autocomplete="off" autocapitalize="sentences" placeholder="Levure maltée, lait de soja enrichi…"></label>
       <p class="aide">Valeurs pour 100 g, comme sur l'étiquette. Laisse vide ce que tu ne connais pas.</p>
       ${champsValeurs(v.valeurs)}
+      <label class="champ"><span>Contaminants : se rapproche de</span><select name="famille" data-familles><option value="">Je ne sais pas (non compté)</option>${v.famille ? `<option value="${esc(v.famille)}" selected>${esc(v.famille)}</option>` : ''}</select></label>
+      <p class="aide">Pour estimer les métaux (cadmium, arsenic…), choisis la famille la plus proche. Une poudre de protéine de riz : « Riz complet » (estimation basse, la poudre est plus concentrée).</p>
       <button class="btn btn-principal btn-large">Enregistrer</button>
       ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer cet aliment</button></div>'}
     </form>`, (fd) => {
     const nom = String(fd.get('nom') || '').trim();
     if (!nom) return toast('Donne un nom à l\'aliment');
     const valeurs = Object.fromEntries(Object.entries(lireValeurs(fd)).filter(([, x]) => x != null));
-    const rec = { ...(p || {}), nom, valeurs };
+    const famille = String(fd.get('famille') || '') || undefined;
+    const rec = { ...(p || {}), nom, valeurs, famille };
     S.enregistrerPerso(rec);
     const final = S.nutrition().perso.find((x) => x.nom === nom && (p ? x.id === p.id : true));
     toast('Aliment enregistré');
     if (apres) return apres(final);
     fermer(); rafraichirNutrition();
   });
+  C.charger().then(() => {
+    const sel = couche.querySelector('[data-familles]');
+    if (sel) sel.innerHTML = `<option value="">Je ne sais pas (non compté)</option>${C.familles().map((f) => `<option value="${f.id}" ${f.id === v.famille ? 'selected' : ''}>${esc(f.nom)}</option>`).join('')}`;
+  }).catch(() => {});
   couche.querySelector('[data-f="supprimer"]')?.addEventListener('click', (ev) => {
     if (!confirmerDeux(ev.currentTarget)) return;
     S.supprimerPerso(p.id); fermer(); toast('Aliment supprimé'); rafraichirNutrition();
@@ -2717,7 +2817,7 @@ function cartesRoutineNutriment(n) {
       ${cov.contributions.length ? `<ul class="contributions">${cov.contributions.slice(0, 8).map(({ el, valeur }) => `<li><span>${esc(R.nomDe(el, nut))}</span><b>${fmtNut(valeur)} ${u}</b><small>${Math.round((valeur / cov.total) * 100)} %</small></li>`).join('')}</ul>` : '<p class="aide">Rien dans ta routine n\'en apporte pour l\'instant.</p>'}
       ${cov.incomplet ? '<p class="aide">Certains éléments de ta routine n\'ont pas de valeur pour ce nutriment : la couverture réelle est sans doute un peu plus haute.</p>' : ''}
     </div>` : ''}
-    <div class="carte-texte"><p class="graphe-titre">Les plus riches <small>pour 100 g · touche pour essayer</small></p>
+    <div class="carte-texte"><p class="graphe-titre">Les plus riches, pour 100 g <small>table Ciqual · touche pour essayer</small></p>
       <div class="choix">${[['vegetarien', 'Végétarien'], ['base', 'Aliments de base'], ['tout', 'Tout']].map(([k, t]) => `<button class="puce ${richesFiltre === k ? 'choisi' : ''}" data-action="riches-tout" data-v="${k}">${t}</button>`).join('')}</div>
       <ul class="riches">${riches.map((x) => `<li><button data-action="essai" data-type="${x.type}" data-ref="${x.ref}"><span>${esc(x.nom)}${dansRoutine.has(`${x.type}|${x.ref}`) ? '<small class="dans-routine">dans ta routine</small>' : ''}${x.src ? `<small class="cv-src">${esc(x.src)}</small>` : ''}</span><b>${fmtNut(x.valeur)} <small>${u}</small></b></button></li>`).join('')}</ul>
       <p class="aide">Teneur pour 100 g : à toi de voir la portion réaliste (on mange 30 g de levure, pas 100 g de poivre). L'essai montre l'effet réel sur ta couverture.</p>
@@ -4220,6 +4320,12 @@ app.addEventListener('click', (ev) => {
     case 'assemblage': return aller(`#/nutrition/assemblage/${d.id}`);
     case 'complement': return fenetreComplement(S.nutrition().complements.find((x) => x.id === d.id));
     case 'essai': return R.chargerBase().then(() => fenetreElement({ type: d.type, ref: d.ref }));
+    case 'source-routine': {
+      // « Où le trouver » : on cherche l'aliment dans la table, tu choisis la bonne entrée ; la portion suit.
+      const g = grammesPortion(d.portion);
+      const q = d.q.replace(/\s*\(.*\)$/, '').trim();
+      return fenetreChoixAliment((x) => fenetreElement({ ...x, g }), { titre: `Essayer : ${d.q}`, assemblages: false, q });
+    }
     case 'aliment': return R.chargerBase().then(() => fenetreAliment(d.ref));
     case 'riches-tout': { richesFiltre = d.v; return rafraichirNutrition(); }
     case 'ingredient': { const a = S.nutrition().assemblages.find((x) => x.id === d.id); return fenetreChoixAliment((c) => { a.ingredients.push({ ...c, g: 50 }); S.enregistrerAssemblage(a); fenetreIngredient(a, a.ingredients.length - 1); vueAssemblage(a.id); }, { titre: 'Ajouter un ingrédient', assemblages: false }); }

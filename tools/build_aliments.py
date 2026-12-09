@@ -23,7 +23,8 @@ CIQ, CIQ_XML, BLS, SR, CHOL_DIR, SORTIE = sys.argv[1:7]
 # Ordre des valeurs dans le fichier (une valeur par clé, pour 100 g).
 CLES = ['kcal', 'proteines', 'glucides', 'lipides', 'fibres', 'ala', 'epa', 'dha', 'la',
         'a', 'retinol', 'd', 'e', 'k', 'b1', 'b2', 'b3', 'b5', 'b6', 'b8', 'b9', 'b12', 'c',
-        'ca', 'mg', 'k-min', 'p', 'fe', 'zn', 'i', 'se', 'cu', 'na', 'choline']
+        'ca', 'mg', 'k-min', 'p', 'fe', 'zn', 'i', 'se', 'cu', 'na', 'choline',
+        'sucres', 'ags', 'agmi', 'agpi', 'cholesterol', 'sel', 'alcool']
 
 # Colonne Ciqual (début du libellé) → clé.
 COL = {
@@ -37,6 +38,9 @@ COL = {
     'Vitamine B9 ou\nFolates totaux,\néquivalents': 'b9', 'Vitamine\nB12': 'b12', 'Vitamine\nC': 'c',
     'Calcium': 'ca', 'Magnésium': 'mg', 'Potassium': 'k-min', 'Phosphore': 'p', 'Fer (mg': 'fe',
     'Zinc': 'zn', 'Iode': 'i', 'Sélénium': 'se', 'Cuivre': 'cu', 'Sodium': 'na',
+    # Équilibre : sucres, graisses par famille, cholestérol, sel, alcool (pour la part d'énergie).
+    'Sucres\n(g': 'sucres', 'AG\nsaturés': 'ags', 'AG\nmonoinsaturés': 'agmi', 'AG\npolyinsaturés': 'agpi',
+    'Cholestérol': 'cholesterol', 'Sel\nchlorure': 'sel', 'Alcool\n': 'alcool',
 }
 
 
@@ -90,6 +94,8 @@ for r in rows:
     if v.get('e') is None:  # vitamine E : à défaut, l'alpha-tocophérol
         v['e'] = v.get('e_alpha')
     v.pop('e_alpha', None)
+    if v.get('sel') is None and v.get('na') is not None:  # sel = sodium × 2,5
+        v['sel'] = v['na'] * 2.5 / 1000
 for a in ET.parse(CIQ_XML).getroot():
     code = a.findtext('alim_code').strip()
     if code in aliments:

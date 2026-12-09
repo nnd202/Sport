@@ -1,6 +1,6 @@
 // Réseau d'abord, cache en secours. Tout nouveau fichier doit être ajouté à CORE
 // (node tools/check.mjs le contrôle).
-const CACHE = 'sport-v39';
+const CACHE = 'sport-v40';
 const CORE = [
   './',
   'index.html',
@@ -18,7 +18,9 @@ const CORE = [
   'js/documents.js',
   'js/tension.js',
   'js/routine.js',
+  'js/contaminants.js',
   'data/aliments.json',
+  'data/contaminants.json',
   'icons/icon-64.png',
   'icons/apple-touch-icon.png',
   'icons/icon-maskable-512.png',

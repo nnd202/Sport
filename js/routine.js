@@ -69,6 +69,16 @@ export function parJour(el) {
  * Rend { v: { clé: valeur | null }, src: { clé: texte } } ; null si introuvable.
  */
 export function composition(type, ref, nut, pile = new Set()) {
+  const c = compositionBrute(type, ref, nut, pile);
+  if (c) {
+    // Sel et sodium : l'un se déduit de l'autre (sel = sodium × 2,5).
+    if (c.v.sel == null && c.v.na != null) c.v.sel = (c.v.na * 2.5) / 1000;
+    else if (c.v.na == null && c.v.sel != null) c.v.na = c.v.sel * 400;
+  }
+  return c;
+}
+
+function compositionBrute(type, ref, nut, pile) {
   if (type === 'complement') {
     const c = nut.complements.find((x) => x.id === ref);
     return c ? { v: { ...c.valeurs }, src: {}, nom: c.nom } : null;
@@ -198,9 +208,58 @@ export const UNITES = {
   kcal: 'kcal', proteines: 'g', glucides: 'g', lipides: 'g', fibres: 'g', ala: 'g', epa: 'g', dha: 'g', la: 'g',
   a: 'µg', retinol: 'µg', d: 'µg', e: 'mg', k: 'µg', b1: 'mg', b2: 'mg', b3: 'mg', b5: 'mg', b6: 'mg', b8: 'µg', b9: 'µg', b12: 'µg', c: 'mg',
   ca: 'mg', mg: 'mg', 'k-min': 'mg', p: 'mg', fe: 'mg', zn: 'mg', i: 'µg', se: 'µg', cu: 'mg', na: 'mg', choline: 'mg', epadha: 'g',
+  sucres: 'g', ags: 'g', agmi: 'g', agpi: 'g', cholesterol: 'mg', sel: 'g', alcool: 'g',
 };
 export const NOMS_CLES = {
   kcal: 'Énergie', proteines: 'Protéines', glucides: 'Glucides', lipides: 'Lipides', fibres: 'Fibres', ala: 'Oméga-3 ALA', epa: 'EPA', dha: 'DHA', la: 'Oméga-6 LA',
   a: 'Vitamine A', retinol: 'dont rétinol', d: 'Vitamine D', e: 'Vitamine E', k: 'Vitamine K1', b1: 'B1', b2: 'B2', b3: 'B3', b5: 'B5', b6: 'B6', b8: 'B8 (biotine)', b9: 'B9', b12: 'B12', c: 'Vitamine C',
   ca: 'Calcium', mg: 'Magnésium', 'k-min': 'Potassium', p: 'Phosphore', fe: 'Fer', zn: 'Zinc', i: 'Iode', se: 'Sélénium', cu: 'Cuivre', na: 'Sodium', choline: 'Choline',
+  sucres: 'dont sucres', ags: 'AG saturés', agmi: 'AG mono-insaturés', agpi: 'AG poly-insaturés', cholesterol: 'Cholestérol', sel: 'Sel', alcool: 'Alcool',
 };
+
+// --- Équilibre ------------------------------------------------------------------------------
+// Repères de l'Anses pour un adulte (2016) : parts de l'énergie ; sel : OMS.
+export const REPERES_ENERGIE = [
+  { cle: 'proteines', nom: 'Protéines', min: 10, max: 20, couleur: '#7d9fc9' },
+  { cle: 'glucides', nom: 'Glucides', min: 40, max: 55, couleur: '#e3be6d' },
+  { cle: 'lipides', nom: 'Lipides', min: 35, max: 40, couleur: '#d99a7c' },
+];
+
+/**
+ * Équilibre d'une couverture : parts de l'énergie, limites, détail des graisses.
+ * L'énergie se recalcule depuis les macronutriments (4 / 4 / 9, fibres 2, alcool 7),
+ * pour que les parts fassent 100 %.
+ */
+export function equilibre(cov) {
+  const t = (k) => cov[k]?.total || 0;
+  const inc = (k) => !!cov[k]?.incomplet;
+  const kcal = { proteines: t('proteines') * 4, glucides: t('glucides') * 4, lipides: t('lipides') * 9, fibres: t('fibres') * 2, alcool: t('alcool') * 7 };
+  const total = Object.values(kcal).reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const pct = (k) => (kcal[k] / total) * 100;
+  const parts = REPERES_ENERGIE.map((r) => ({ ...r, pct: pct(r.cle), incomplet: inc(r.cle) }));
+  if (kcal.alcool > 0) parts.push({ cle: 'alcool', nom: 'Alcool', pct: pct('alcool'), couleur: '#b9a3c9' });
+  const ags = t('ags'), lip = t('lipides');
+  const la = t('la'), ala = t('ala');
+  const limites = [
+    { cle: 'sel', nom: 'Sel', valeur: t('sel'), unite: 'g', limite: 5, texte: 'moins de 5 g par jour (OMS)', incomplet: inc('sel') },
+    { cle: 'sucres', nom: 'Sucres', valeur: t('sucres'), unite: 'g', limite: 100, texte: 'moins de 100 g par jour, hors lactose (Anses)', incomplet: inc('sucres') },
+    { cle: 'ags', nom: 'Graisses saturées', valeur: (ags * 9 / total) * 100, unite: '% de l\'énergie', limite: 12, texte: 'au plus 12 % de l\'énergie (Anses)', grammes: ags, incomplet: inc('ags') },
+    { cle: 'cholesterol', nom: 'Cholestérol', valeur: t('cholesterol'), unite: 'mg', limite: 300, texte: 'repère indicatif : 300 mg par jour', indicatif: true, incomplet: inc('cholesterol') },
+  ];
+  const familles = lip ? [
+    { cle: 'ags', nom: 'Saturés', g: ags },
+    { cle: 'agmi', nom: 'Mono-insaturés', g: t('agmi') },
+    { cle: 'agpi', nom: 'Poly-insaturés', g: t('agpi') },
+  ].map((x) => ({ ...x, pct: (x.g / lip) * 100, incomplet: inc(x.cle) })) : [];
+  return {
+    energie: total, parts, limites, familles, lipides: lip,
+    omega: { la, ala, ratio: ala > 0 ? la / ala : null, laPct: (la * 9 / total) * 100, alaPct: (ala * 9 / total) * 100, incomplet: inc('la') || inc('ala') },
+  };
+}
+
+/** Zone d'une limite : ok (< 70 %), proche (70 à 100 %), dépassée. */
+export function zoneLimite(valeur, limite) {
+  const r = valeur / limite;
+  return r > 1 ? { cle: 'faible', t: 'au-dessus' } : r >= 0.7 ? { cle: 'juste', t: 'proche' } : { cle: 'ok', t: 'en dessous' };
+}
