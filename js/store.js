@@ -899,3 +899,93 @@ export function frequentation(jour = aujourdhui()) {
   }
   return { seances: seances.length, depuis, jours: jours.map((l) => l.map((x) => ({ n: x.n, moy: x.n ? x.somme / x.n : null }))) };
 }
+
+// --- Routine alimentaire ------------------------------------------------------------------
+// nutrition = { routine: [{ id, type: aliment | assemblage | complement, ref, g, prises, frequence: { n, par: semaine | mois } }],
+//   perso: [{ id, nom, valeurs }] (pour 100 g), modifs: { code Ciqual: { clé: valeur | null } },
+//   assemblages: [{ id, nom, ingredients: [{ type, ref, g }] }], complements: [{ id, nom, valeurs }] (par prise),
+//   idees: [{ type, ref, note, g, frequence }], versions: [{ date, routine }] }
+export function nutrition() {
+  const n = (etat.nutrition ||= {});
+  for (const k of ['routine', 'perso', 'assemblages', 'complements', 'idees', 'versions']) n[k] ||= [];
+  n.modifs ||= {};
+  return n;
+}
+/** Garde une version datée de la routine (une par jour, la dernière du jour l'emporte). */
+function versionRoutine() {
+  const n = nutrition(), d = aujourdhui();
+  const copie = JSON.parse(JSON.stringify(n.routine));
+  const v = n.versions.find((x) => x.date === d);
+  if (v) v.routine = copie; else n.versions.push({ date: d, routine: copie });
+  if (n.versions.length > 60) n.versions.splice(0, n.versions.length - 60);
+}
+export function enregistrerElement(el) {
+  const n = nutrition();
+  const i = n.routine.findIndex((x) => x.id === el.id);
+  if (i >= 0) n.routine[i] = el; else n.routine.push({ ...el, id: el.id || uid('ra') });
+  versionRoutine();
+  enregistrer();
+}
+export function retirerElement(id) {
+  const n = nutrition();
+  n.routine = n.routine.filter((x) => x.id !== id);
+  versionRoutine();
+  enregistrer();
+}
+export function enregistrerPerso(p) {
+  const n = nutrition();
+  const i = n.perso.findIndex((x) => x.id === p.id);
+  if (i >= 0) n.perso[i] = p; else n.perso.push({ ...p, id: p.id || uid('ap') });
+  enregistrer();
+}
+export function supprimerPerso(id) {
+  const n = nutrition();
+  n.perso = n.perso.filter((x) => x.id !== id);
+  n.routine = n.routine.filter((x) => x.ref !== id);
+  for (const a of n.assemblages) a.ingredients = a.ingredients.filter((x) => x.ref !== id);
+  enregistrer();
+}
+/** Corrige (ou complète) une valeur d'un aliment de la base ; null = valeur d'origine. */
+export function modifierAliment(code, valeurs) {
+  const n = nutrition();
+  const m = Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v !== undefined));
+  if (Object.keys(m).length) n.modifs[code] = m; else delete n.modifs[code];
+  enregistrer();
+}
+export function enregistrerAssemblage(a) {
+  const n = nutrition();
+  const i = n.assemblages.findIndex((x) => x.id === a.id);
+  if (i >= 0) n.assemblages[i] = a; else n.assemblages.push({ ...a, id: a.id || uid('as') });
+  enregistrer();
+}
+export function supprimerAssemblage(id) {
+  const n = nutrition();
+  n.assemblages = n.assemblages.filter((x) => x.id !== id);
+  n.routine = n.routine.filter((x) => !(x.type === 'assemblage' && x.ref === id));
+  versionRoutine();
+  enregistrer();
+}
+export function enregistrerComplement(c) {
+  const n = nutrition();
+  const i = n.complements.findIndex((x) => x.id === c.id);
+  if (i >= 0) n.complements[i] = c; else n.complements.push({ ...c, id: c.id || uid('cp') });
+  enregistrer();
+}
+export function supprimerComplement(id) {
+  const n = nutrition();
+  n.complements = n.complements.filter((x) => x.id !== id);
+  n.routine = n.routine.filter((x) => !(x.type === 'complement' && x.ref === id));
+  versionRoutine();
+  enregistrer();
+}
+export function garderIdee(idee) {
+  const n = nutrition();
+  n.idees = n.idees.filter((x) => !(x.type === idee.type && x.ref === idee.ref));
+  n.idees.unshift({ ...idee, date: aujourdhui() });
+  enregistrer();
+}
+export function retirerIdee(type, ref) {
+  const n = nutrition();
+  n.idees = n.idees.filter((x) => !(x.type === type && x.ref === ref));
+  enregistrer();
+}

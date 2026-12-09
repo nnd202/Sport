@@ -8,6 +8,7 @@ import * as G from './graph.js';
 import * as N from './nutriments.js';
 import * as D from './documents.js';
 import * as TA from './tension.js';
+import * as R from './routine.js';
 
 const majuscule = (t) => { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
@@ -55,6 +56,8 @@ const I = {
   stats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>',
   lieu: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
   groupe: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.3c2.6-.4 4.6 1.2 5 4.2"/></svg>',
+  bol: '<svg viewBox="0 0 24 24"><path d="M3.5 11h17a8.5 8.5 0 0 1-17 0z"/><path d="M9 20.5h6"/><path d="M8.5 8c0-1.5 1-2 1-3.5M12.5 8c0-1.5 1-2 1-3.5"/></svg>',
+  gelule: '<svg viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="17" height="7" rx="3.5" transform="rotate(-35 12 12)"/><path d="M9.3 8.3l5.4 7.4"/></svg>',
   pdf: '<svg viewBox="0 0 24 24"><path d="M6.5 3.5h7.5l4 4v13h-11.5z"/><path d="M14 3.5v4h4"/><path d="M9.5 12.5h5M9.5 16h5"/></svg>',
   regle: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 8v3M11 8v4M15 8v3M19 8v2"/></svg>',
   poignee: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5" class="plein"/><circle cx="15" cy="6" r="1.5" class="plein"/><circle cx="9" cy="12" r="1.5" class="plein"/><circle cx="15" cy="12" r="1.5" class="plein"/><circle cx="9" cy="18" r="1.5" class="plein"/><circle cx="15" cy="18" r="1.5" class="plein"/></svg>',
@@ -112,6 +115,9 @@ function route() {
   if (mb && S.blessure(mb[1])) return vueBlessure(S.blessure(mb[1]));
   if (h === '#/idees') return vueIdees();
   if (h === '#/nutrition') return vueNutrition();
+  if (h === '#/nutrition/routine') return vueRoutine();
+  const ma = h.match(/^#\/nutrition\/assemblage\/([^/]+)$/);
+  if (ma) return vueAssemblage(ma[1]);
   const mn = h.match(/^#\/nutriment\/([^/]+)$/);
   if (mn && N.nutriment(mn[1])) return vueNutriment(N.nutriment(mn[1]));
   const mi = h.match(/^#\/idee\/([^/]+)$/);
@@ -2210,12 +2216,14 @@ function vueNutrition() {
         <div class="bandeau-titre"><small>Guide des nutriments · végétarien</small><h1>Nutrition</h1></div>
       </div>
     </header>
+    ${carteRoutine()}
     <label class="recherche">${I.loupe}<input type="search" data-recherche placeholder="Nutriment, aliment, rôle (fer, lentilles, muscles…)" value="${esc(filtreNutrition.q)}" autocomplete="off"></label>
     <div class="choix defile">${[['tout', 'Tout'], ...N.FAMILLES.map((f) => [f.id, f.nom])].map(([id, nom]) => `<button class="puce ${filtreNutrition.famille === id ? 'choisi' : ''}" data-action="filtre-nutrition" data-f="${id}">${nom}</button>`).join('')}</div>
     <div data-contenu>${contenuNutrition()}</div>
     <p class="aide centre note-sources">Besoins pour un homme adulte : références de l'Anses (2021). Teneurs : ordres de grandeur par portion (table Ciqual), qui varient selon les produits. Un guide pour se repérer, pas un avis médical.</p>`;
   const r = app.querySelector('[data-recherche]');
-  r.addEventListener('input', () => { filtreNutrition.q = r.value; app.querySelector('[data-contenu]').innerHTML = contenuNutrition(); });
+  r.addEventListener('input', () => { filtreNutrition.q = r.value; app.querySelector('[data-contenu]').innerHTML = contenuNutrition(); jaugesTuiles(); });
+  jaugesTuiles();
   window.scrollTo(0, 0);
 }
 
@@ -2251,6 +2259,7 @@ function vueNutriment(n) {
       </div>
     </div>
     <div class="roles-nut">${n.roles.map((r) => `<span class="etiquette" style="--c:${f.couleur}">${N.ROLES[r]}</span>`).join('')}</div>
+    ${R.suivi(n.id) ? '<div data-routine-nut><p class="aide centre">Calcul de ta couverture…</p></div>' : ''}
     <div class="carte-texte"><p class="graphe-titre">Son rôle</p><p>${esc(n.role)}</p></div>
     <div class="carte-texte"><p class="graphe-titre">Où le trouver <small>par portion · part du besoin du jour</small></p>
       <ul class="sources-nut">${n.sources.map(ligneSource).join('')}</ul></div>
@@ -2262,7 +2271,457 @@ function vueNutriment(n) {
       ${suiv ? `<button data-action="nutriment" data-id="${suiv.id}">${esc(suiv.nom)} <span class="chevron-droit">${I.droite}</span></button>` : '<span></span>'}
     </div>
     <p class="aide centre note-sources">${b.type === 'RNP' || b.type === 'AS' ? "Besoin : référence de l'Anses (2021) pour un homme adulte. " : ''}Teneurs : ordres de grandeur arrondis (table Ciqual), variables selon les produits.</p>`;
+  if (R.suivi(n.id)) R.chargerBase().then(() => { const z = app.querySelector('[data-routine-nut]'); if (z) z.innerHTML = cartesRoutineNutriment(n); }).catch(() => {});
   window.scrollTo(0, 0);
+}
+
+// --- Routine alimentaire --------------------------------------------------------------------
+// Comme un programme : des aliments (exercices) mangés régulièrement, leurs nutriments (muscles),
+// les creux à combler. Pas de journal de repas : la routine vaut jusqu'à ce qu'on la change.
+
+const fmtNut = (v) => (v == null ? '–' : v >= 100 ? Math.round(v).toLocaleString('fr-FR') : v.toLocaleString('fr-FR', { maximumFractionDigits: v >= 10 ? 1 : v >= 1 ? 2 : 3 }));
+const poidsActuel = () => { const pt = S.pointPoids?.(); const s = pt ? S.serieCorps(pt.id) : []; return s.length ? s[s.length - 1].valeur : null; };
+const texteFreq = (f) => (f.par === 'mois' ? `${f.n} fois par mois` : f.n === 7 ? 'tous les jours' : `${f.n} j / semaine`);
+const texteQte = (el) => (el.type === 'complement' ? `${nombreFr(el.prises || 1)} prise${(el.prises || 1) > 1 ? 's' : ''}` : `${nombreFr(el.g)} g`);
+let comparerVersion = null;
+
+/** Couverture de la routine actuelle (ou d'une liste donnée), avec le besoin de chaque fiche suivie. */
+function couvertureFiches(routine = S.nutrition().routine) {
+  const nut = S.nutrition();
+  const cov = R.couverture(routine, nut);
+  const poids = poidsActuel();
+  const out = new Map();
+  for (const [id, cle] of R.SUIVIS) {
+    const besoin = R.besoin(id, { poids });
+    const c = cov[cle];
+    const pct = besoin ? (c.total / besoin) * 100 : null;
+    out.set(id, { id, cle, total: c.total, besoin, pct, incomplet: c.incomplet, contributions: c.contributions });
+  }
+  out.epadha = cov.epadha;
+  out.brut = cov;
+  return out;
+}
+
+/** Petite jauge (barre fine colorée par zone + pourcentage). */
+function jaugeCouverture(c, { ancien = null } = {}) {
+  if (!c || c.pct == null) return '';
+  const z = R.zone(c.pct);
+  const largeur = Math.min(100, c.pct);
+  return `<span class="jc jc-${z.cle}"><span class="jc-barre"><i style="width:${largeur}%"></i>${ancien != null ? `<b class="jc-ancien" style="left:${Math.min(100, ancien)}%"></b>` : ''}</span><small>${c.incomplet && c.pct < 100 ? '≥ ' : ''}${Math.round(c.pct)} %</small></span>`;
+}
+
+function carteRoutine() {
+  const nut = S.nutrition();
+  if (!nut.routine.length) {
+    return `<button class="carte-invite" data-action="routine">${I.feuille}<span><strong>Ma routine alimentaire</strong>
+      <small>Note les aliments que tu manges régulièrement : l'appli montre ce qui est couvert et les creux à combler.</small></span><span class="chevron-droit">${I.droite}</span></button>`;
+  }
+  const base = R.baseChargee();
+  if (!base) return `<button class="carte-invite" data-action="routine">${I.feuille}<span><strong>Ma routine alimentaire</strong><small>${nut.routine.length} éléments · calcul en cours…</small></span><span class="chevron-droit">${I.droite}</span></button>`;
+  const cov = couvertureFiches();
+  const creux = [...cov.values()].filter((c) => c.pct != null && c.pct < 50).map((c) => N.nutriment(c.id).symbole);
+  const dep = R.depassements(cov.brut, nut.routine, nut);
+  return `<button class="carte-invite" data-action="routine">${I.feuille}<span><strong>Ma routine alimentaire</strong>
+    <small>${nut.routine.length} élément${nut.routine.length > 1 ? 's' : ''} · ${creux.length ? `creux : ${creux.slice(0, 8).join(', ')}${creux.length > 8 ? ` et ${creux.length - 8} autres` : ''}` : 'pas de creux marqué'}${dep.length ? ` · ${dep.length} limite${dep.length > 1 ? 's' : ''} dépassée${dep.length > 1 ? 's' : ''}` : ''}</small></span><span class="chevron-droit">${I.droite}</span></button>`;
+}
+
+/** Rafraîchit les tuiles du guide avec la couverture, une fois la base chargée. */
+function jaugesTuiles(racine = app) {
+  if (!S.nutrition().routine.length) return;
+  R.chargerBase().then(() => {
+    const cov = couvertureFiches();
+    racine.querySelectorAll('.tuile-nut[data-id]').forEach((t) => {
+      const c = cov.get(t.dataset.id);
+      if (!c || c.pct == null || t.querySelector('.tn-jauge')) return;
+      const z = R.zone(c.pct);
+      t.insertAdjacentHTML('beforeend', `<span class="tn-jauge jc-${z.cle}"><i style="width:${Math.min(100, c.pct)}%"></i></span>`);
+      t.classList.add('avec-jauge');
+    });
+    const carte = racine.querySelector('[data-action="routine"]');
+    if (carte) carte.outerHTML = carteRoutine();
+  }).catch(() => {});
+}
+
+function vueRoutine() {
+  flottant.innerHTML = '';
+  const nut = S.nutrition();
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="nutrition" aria-label="Retour">${I.retour}</button>
+        <div class="bandeau-titre"><small>Nutrition</small><h1>Ma routine</h1></div>
+      </div>
+      ${actions([['ajout-aliment', 'plus', 'Aliment'], ['nouvel-assemblage', 'bol', 'Assemblage'], ['nouveau-complement', 'gelule', 'Complément']])}
+    </header>
+    <div data-routine><p class="vide">Chargement de la base d'aliments…</p></div>`;
+  R.chargerBase().then(() => {
+    const zone = app.querySelector('[data-routine]');
+    if (zone) zone.innerHTML = contenuRoutine();
+  }).catch(() => { const zone = app.querySelector('[data-routine]'); if (zone) zone.innerHTML = '<p class="vide">La base d\'aliments n\'a pas pu être chargée. Vérifie la connexion puis recharge.</p>'; });
+  window.scrollTo(0, 0);
+}
+
+function contenuRoutine() {
+  const nut = S.nutrition();
+  const cov = couvertureFiches();
+  const ancienne = comparerVersion ? nut.versions.find((v) => v.date === comparerVersion) : null;
+  const covA = ancienne ? couvertureFiches(ancienne.routine) : null;
+  const dep = R.depassements(cov.brut, nut.routine, nut);
+  const kcal = cov.brut.kcal.total, prot = cov.brut.proteines.total;
+  const ligne = (el) => {
+    const nom = R.nomDe(el, nut);
+    const icone = el.type === 'assemblage' ? I.bol : el.type === 'complement' ? I.gelule : '';
+    return `<li><button class="ligne-histo ligne-routine" data-action="element-routine" data-id="${el.id}">
+      <span class="histo-texte"><strong>${icone}${esc(nom)}</strong><small>${texteQte(el)} · ${texteFreq(el.frequence)}${el.type !== 'complement' ? ` · ≈ ${fmtNut(R.parJour(el))} g par jour` : ''}</small></span>
+      <span class="chevron-droit">${I.droite}</span></button></li>`;
+  };
+  const groupes = N.FAMILLES.map((f) => ({ f, l: N.NUTRIMENTS.filter((n) => n.famille === f.id && R.suivi(n.id)) })).filter((g) => g.l.length);
+  return `
+    ${dep.map((d) => `<p class="alerte-ta grave">${I.alerte}<span>${esc(N.nutriment(d.fiche).nom)} : ${fmtNut(d.total)} par jour, au-dessus de la limite de sécurité (${fmtNut(d.valeur)}${d.texte ? `, ${esc(d.texte)}` : ''}). Regarde d'où il vient.</span></p>`).join('')}
+    ${nut.routine.length ? `<div class="carte-graphe couverture">
+      <p class="graphe-titre">Couverture moyenne par jour <small>${Math.round(kcal)} kcal · ${fmtNut(prot)} g de protéines</small></p>
+      ${nut.versions.length > 1 ? `<div class="choix defile">${[['', 'Sans comparaison'], ...nut.versions.slice(0, -1).reverse().map((v) => [v.date, `Comparer au ${dateCourte(v.date)}`])].map(([d, t]) => `<button class="puce ${(comparerVersion || '') === d ? 'choisi' : ''}" data-action="comparer-routine" data-d="${d}">${t}</button>`).join('')}</div>` : ''}
+      ${groupes.map(({ f, l }) => `<p class="titre-choix">${f.nom}</p>${l.map((n) => {
+        const c = cov.get(n.id);
+        return `<button class="ligne-couv" data-action="nutriment" data-id="${n.id}" style="--c:${f.couleur}"><b>${esc(n.symbole)}</b><span>${esc(n.nom)}</span>${jaugeCouverture(c, { ancien: covA?.get(n.id)?.pct })}</button>`;
+      }).join('')}`).join('')}
+      <p class="aide">Barre : part du besoin du jour (Anses). « ≥ » : certains aliments n'ont pas de valeur pour ce nutriment. ${covA ? 'Trait : la version comparée.' : ''}</p>
+    </div>` : '<p class="vide">Ajoute les aliments que tu manges régulièrement, avec une portion habituelle et leur fréquence. La couverture apparaîtra ici.</p>'}
+    ${nut.routine.length ? `<h3 class="titre-section">Mes aliments</h3><ul class="historique">${nut.routine.map(ligne).join('')}</ul>` : ''}
+    ${nut.assemblages.length ? `<h3 class="titre-section">Mes assemblages</h3><ul class="historique">${nut.assemblages.map((a) => `<li><button class="ligne-histo" data-action="assemblage" data-id="${a.id}"><span class="histo-texte"><strong>${I.bol}${esc(a.nom)}</strong><small>${a.ingredients.length} ingrédient${a.ingredients.length > 1 ? 's' : ''} · ${fmtNut(a.ingredients.reduce((s, x) => s + (x.g || 0), 0))} g en tout</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
+    ${nut.complements.length ? `<h3 class="titre-section">Mes compléments</h3><ul class="historique">${nut.complements.map((c) => `<li><button class="ligne-histo" data-action="complement" data-id="${c.id}"><span class="histo-texte"><strong>${I.gelule}${esc(c.nom)}</strong><small>${Object.entries(c.valeurs).filter(([, v]) => v).map(([k, v]) => `${R.NOMS_CLES[k]} ${fmtNut(v)} ${R.UNITES[k]}`).join(' · ') || 'aucune valeur'} par prise</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
+    ${nut.idees.length ? `<h3 class="titre-section">Idées à essayer</h3><ul class="historique">${nut.idees.map((x) => `<li><button class="ligne-histo" data-action="essai" data-type="${x.type}" data-ref="${x.ref}"><span class="histo-texte"><strong>${esc(R.nomDe(x, nut))}</strong><small>${x.note ? esc(x.note) : `gardé le ${dateCourte(x.date)}`}</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
+    ${nut.perso.length ? `<h3 class="titre-section">Mes aliments perso</h3><ul class="historique">${nut.perso.map((p) => `<li><button class="ligne-histo" data-action="aliment" data-ref="${p.id}"><span class="histo-texte"><strong>${esc(p.nom)}</strong><small>valeurs pour 100 g</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>` : ''}
+    <div class="pied"><button class="lien" data-action="nouvel-aliment-perso">${I.plus} Créer un aliment perso</button></div>
+    <p class="aide centre note-sources">Teneurs : table Ciqual 2025 (Anses) ; biotine : BLS 4.0 (Max Rubner-Institut) ; choline : USDA. Valeurs moyennes : la cuisson, l'absorption (fer et zinc des végétaux) et les produits réels les font varier. La vitamine D vient surtout du soleil. Une carence se vérifie par une prise de sang.</p>`;
+}
+
+/** Choisir un aliment (base, perso) ou un assemblage. apres({ type, ref }). */
+function fenetreChoixAliment(apres, { titre = 'Ajouter un aliment', assemblages = true } = {}) {
+  ouvrirFenetre(`
+    <div class="choix-aliment">
+      <h2>${titre}</h2>
+      <label class="recherche">${I.loupe}<input type="search" data-q placeholder="amandes, curcuma, lentilles…" autocomplete="off" autocapitalize="off"></label>
+      <ul class="resultats" data-res><li class="aide">Chargement de la base…</li></ul>
+      <div class="actions-sec"><button type="button" class="lien" data-f="perso">${I.plus} Créer un aliment perso (valeurs de l'étiquette)</button></div>
+    </div>`);
+  const el = couche.querySelector('.choix-aliment');
+  const res = el.querySelector('[data-res]'), q = el.querySelector('[data-q]');
+  const nut = S.nutrition();
+  const maj = () => {
+    if (!R.baseChargee()) return;
+    const t = q.value.trim();
+    const ass = assemblages ? nut.assemblages.filter((a) => !t || sansAccents(a.nom).includes(sansAccents(t))).map((a) => ({ type: 'assemblage', ref: a.id, nom: a.nom })) : [];
+    const l = t.length >= 2 ? R.chercher(t, nut) : [];
+    res.innerHTML = [...ass, ...l].map((x) => `<li><button type="button" data-type="${x.type}" data-ref="${x.ref}">${x.type === 'assemblage' ? I.bol : ''}${esc(x.nom)}${x.perso ? ' <small>perso</small>' : ''}</button></li>`).join('')
+      || `<li class="aide">${t.length >= 2 ? 'Rien trouvé. Essaie un autre mot, ou crée un aliment perso.' : 'Tape au moins deux lettres.'}</li>`;
+  };
+  R.chargerBase().then(maj);
+  q.addEventListener('input', maj);
+  res.addEventListener('click', (ev) => { const b = ev.target.closest('[data-ref]'); if (b) apres({ type: b.dataset.type, ref: b.dataset.ref }); });
+  el.querySelector('[data-f="perso"]').onclick = () => fenetrePerso(null, (p) => apres({ type: 'aliment', ref: p.id }));
+  setTimeout(() => q.focus(), 50);
+}
+
+/** Les nutriments qui bougent le plus si on ajoute (ou modifie) cet élément. */
+function essaiHtml(avant, apres) {
+  const l = [];
+  for (const [id, c] of apres) {
+    if (typeof id !== 'string' || !(c.pct > 0)) continue;
+    const a = avant.get(id)?.pct || 0;
+    if (c.pct - a > 0.5) l.push({ id, a, b: c.pct });
+  }
+  l.sort((x, y) => (y.b - y.a) - (x.b - x.a));
+  if (!l.length) return '<p class="aide">Pas de changement notable sur les nutriments suivis.</p>';
+  return `<div class="essai">${l.slice(0, 10).map(({ id, a, b }) => {
+    const n = N.nutriment(id), z = R.zone(b);
+    return `<div class="essai-ligne"><b style="--c:${N.famille(n.famille).couleur}">${esc(n.symbole)}</b><span class="jc jc-${z.cle}"><span class="jc-barre"><i class="jc-avant" style="width:${Math.min(100, a)}%"></i><i style="width:${Math.min(100, b)}%"></i></span><small>${Math.round(a)} → ${Math.round(b)} %</small></span></div>`;
+  }).join('')}</div>`;
+}
+
+/**
+ * Élément de routine : nouveau (essai en direct avant d'adopter) ou existant (modifier, retirer).
+ * cand = { type, ref } ; el = élément existant.
+ */
+function fenetreElement(cand, el = null) {
+  const nut = S.nutrition();
+  const type = el?.type || cand.type, ref = el?.ref || cand.ref;
+  const deja = !el && nut.routine.find((x) => x.type === type && x.ref === ref);
+  if (deja) return fenetreElement(null, deja);
+  const idee = nut.idees.find((x) => x.type === type && x.ref === ref);
+  const v = el || { type, ref, g: idee?.g || (type === 'complement' ? null : 100), prises: 1, frequence: idee?.frequence || { n: 7, par: 'semaine' } };
+  const nom = R.nomDe({ type, ref }, nut);
+  const compl = type === 'complement';
+  ouvrirFenetre(`
+    <form>
+      <h2>${esc(nom)}</h2>
+      ${type === 'aliment' ? `<button type="button" class="lien petit" data-f="fiche">Voir ses teneurs pour 100 g</button>` : ''}
+      <div class="deux-champs">
+        ${compl ? `<label class="champ"><span>Prises par fois</span><input name="q" inputmode="decimal" value="${nombreFr(v.prises || 1)}"></label>`
+          : `<label class="champ"><span>Portion (g)</span><input name="q" inputmode="decimal" value="${v.g ?? ''}"></label>`}
+        <label class="champ"><span>Combien de fois</span><input name="n" inputmode="numeric" value="${v.frequence.n}"></label>
+      </div>
+      <div class="choix" data-groupe>
+        <input type="hidden" name="par" value="${v.frequence.par}">
+        <button type="button" class="puce ${v.frequence.par === 'semaine' ? 'choisi' : ''}" data-choix="semaine">par semaine</button>
+        <button type="button" class="puce ${v.frequence.par === 'mois' ? 'choisi' : ''}" data-choix="mois">par mois</button>
+      </div>
+      <p class="titre-choix">${el ? 'Ce que cet élément apporte' : 'Essai : ce que ça changerait'}</p>
+      <div data-essai></div>
+      <label class="champ"><span>Note</span><input name="note" autocomplete="off" autocapitalize="sentences" value="${esc(el?.note || idee?.note || '')}" placeholder="goût, préparation, vaisselle…"></label>
+      <button class="btn btn-principal btn-large">${el ? 'Enregistrer' : 'Ajouter à ma routine'}</button>
+      ${el ? '<div class="actions-sec"><button type="button" class="lien danger" data-f="retirer">Retirer de ma routine</button></div>'
+        : `<button type="button" class="btn btn-large" data-f="idee">${idee ? 'Mettre à jour l\'idée' : 'Garder en idée'}</button>${idee ? '<div class="actions-sec"><button type="button" class="lien" data-f="oublier">Oublier cette idée</button></div>' : ''}`}
+    </form>`, (fd) => {
+    const val = lire(fd);
+    if (!val) return;
+    S.enregistrerElement({ ...(el || {}), ...val });
+    if (!el) S.retirerIdee(type, ref);
+    fermer(); toast(el ? 'Routine mise à jour' : 'Ajouté à ta routine');
+    rafraichirNutrition();
+  });
+  const f = couche.querySelector('form');
+  const lire = (fd) => {
+    const q = num(fd.get('q')), n = Math.round(num(fd.get('n')));
+    const par = fd.get('par') || 'semaine';
+    if (!(q > 0)) { toast(compl ? 'Indique le nombre de prises' : 'Indique la portion en grammes'); return null; }
+    if (!(n >= 1 && n <= (par === 'semaine' ? 7 : 31))) { toast(par === 'semaine' ? 'De 1 à 7 fois par semaine' : 'De 1 à 31 fois par mois'); return null; }
+    return { type, ref, ...(compl ? { prises: q } : { g: q }), frequence: { n, par }, note: String(fd.get('note') || '').trim() };
+  };
+  const maj = () => {
+    const fd = new FormData(f);
+    const q = num(fd.get('q')), n = Math.round(num(fd.get('n')));
+    const essai = { type, ref, ...(compl ? { prises: q || 0 } : { g: q || 0 }), frequence: { n: n || 0, par: fd.get('par') || 'semaine' } };
+    const sans = nut.routine.filter((x) => x !== el);
+    f.querySelector('[data-essai]').innerHTML = essaiHtml(couvertureFiches(sans), couvertureFiches([...sans, essai]));
+  };
+  R.chargerBase().then(maj);
+  f.addEventListener('input', maj);
+  f.addEventListener('click', () => setTimeout(maj));
+  f.querySelector('[data-f="fiche"]')?.addEventListener('click', () => fenetreAliment(ref));
+  f.querySelector('[data-f="retirer"]')?.addEventListener('click', (ev) => {
+    if (!confirmerDeux(ev.currentTarget)) return;
+    S.retirerElement(el.id); fermer(); toast('Retiré de ta routine'); rafraichirNutrition();
+  });
+  f.querySelector('[data-f="idee"]')?.addEventListener('click', () => {
+    const fd = new FormData(f);
+    S.garderIdee({ type, ref, g: compl ? null : num(fd.get('q')) || null, frequence: { n: Math.round(num(fd.get('n'))) || 7, par: fd.get('par') || 'semaine' }, note: String(fd.get('note') || '').trim() });
+    fermer(); toast('Gardé dans tes idées'); rafraichirNutrition();
+  });
+  f.querySelector('[data-f="oublier"]')?.addEventListener('click', () => { S.retirerIdee(type, ref); fermer(); toast('Idée oubliée'); rafraichirNutrition(); });
+}
+
+function rafraichirNutrition() {
+  if (location.hash === '#/nutrition/routine') return vueRoutine();
+  if (location.hash === '#/nutrition') return vueNutrition();
+  const mn = location.hash.match(/^#\/nutriment\/([^/]+)$/);
+  if (mn) { const y = window.scrollY; vueNutriment(N.nutriment(mn[1])); return window.scrollTo(0, y); }
+  const ma = location.hash.match(/^#\/nutrition\/assemblage\/([^/]+)$/);
+  if (ma) return vueAssemblage(ma[1]);
+}
+
+// Champs de valeurs (aliment perso, correction, complément).
+const GROUPES_CLES = [
+  ['Énergie et macronutriments', ['kcal', 'proteines', 'glucides', 'lipides', 'fibres']],
+  ['Acides gras', ['ala', 'epa', 'dha', 'la']],
+  ['Vitamines', ['a', 'retinol', 'd', 'e', 'k', 'b1', 'b2', 'b3', 'b5', 'b6', 'b8', 'b9', 'b12', 'c']],
+  ['Minéraux et oligo-éléments', ['ca', 'mg', 'k-min', 'p', 'fe', 'zn', 'i', 'se', 'cu', 'na']],
+  ['Autres', ['choline']],
+];
+function champsValeurs(valeurs, { origine = null, src = {} } = {}) {
+  return GROUPES_CLES.map(([titre, cles]) => `<p class="titre-choix">${titre}</p><div class="champs-valeurs">${cles.map((k) => {
+    const v = valeurs[k];
+    const o = origine?.[k];
+    return `<label class="champ-valeur${origine && v !== undefined && v !== o ? ' modifie' : ''}"><span>${R.NOMS_CLES[k]} <small>${R.UNITES[k]}</small></span>
+      <input name="v-${k}" inputmode="decimal" value="${v == null ? '' : String(v).replace('.', ',')}" placeholder="${origine ? (o == null ? 'absent' : String(o).replace('.', ',')) : ''}">
+      ${src[k] ? `<small class="cv-src">${esc(src[k])}</small>` : ''}</label>`;
+  }).join('')}</div>`).join('');
+}
+function lireValeurs(fd) {
+  const v = {};
+  for (const [, cles] of GROUPES_CLES) for (const k of cles) {
+    const t = String(fd.get(`v-${k}`) ?? '').trim();
+    v[k] = t === '' ? null : num(t);
+  }
+  return v;
+}
+
+/** Teneurs d'un aliment pour 100 g, avec la source de chaque valeur ; modifiable. */
+function fenetreAliment(ref) {
+  const nut = S.nutrition();
+  const perso = nut.perso.find((x) => x.id === ref);
+  if (perso) return fenetrePerso(perso);
+  const a = R.baseChargee()?.aliments.get(ref);
+  if (!a) return;
+  const mod = nut.modifs[ref] || {};
+  const ligne = (k) => {
+    const v = k in mod ? mod[k] : a.v[k];
+    return `<li><span>${R.NOMS_CLES[k]}</span><b>${v == null ? '<em>absent</em>' : `${fmtNut(v)} <small>${R.UNITES[k]}</small>`}</b>${k in mod ? '<small class="cv-mod">modifié</small>' : a.src[k] ? `<small class="cv-src">${esc(a.src[k])}</small>` : ''}</li>`;
+  };
+  ouvrirFenetre(`
+    <div>
+      <h2>${esc(a.nom)}</h2>
+      <p class="aide">Pour 100 g. Source : Ciqual 2025 (Anses), sauf mention. Une valeur « absent » n'a pas été mesurée : ce n'est pas un zéro.</p>
+      ${GROUPES_CLES.map(([t, cles]) => `<p class="titre-choix">${t}</p><ul class="teneurs">${cles.map(ligne).join('')}</ul>`).join('')}
+      <button class="btn btn-principal btn-large" data-f="routine">${I.plus} Ajouter à ma routine</button>
+      <button class="btn btn-large" data-f="modifier">Corriger ou compléter des valeurs</button>
+    </div>`);
+  couche.querySelector('[data-f="routine"]').onclick = () => fenetreElement({ type: 'aliment', ref });
+  couche.querySelector('[data-f="modifier"]').onclick = () => {
+    ouvrirFenetre(`
+      <form>
+        <h2>${esc(a.nom)}</h2>
+        <p class="aide">Pour 100 g. Laisse vide pour garder la valeur d'origine (en grisé). Les champs corrigés sont signalés.</p>
+        ${champsValeurs(Object.fromEntries(Object.entries(mod)), { origine: a.v, src: a.src })}
+        <button class="btn btn-principal btn-large">Enregistrer</button>
+        ${Object.keys(mod).length ? '<div class="actions-sec"><button type="button" class="lien" data-f="origine">Revenir aux valeurs d\'origine</button></div>' : ''}
+      </form>`, (fd) => {
+      const v = lireValeurs(fd);
+      const m = {};
+      for (const [k, x] of Object.entries(v)) if (x != null && x !== a.v[k]) m[k] = x;
+      S.modifierAliment(ref, m);
+      fermer(); toast('Valeurs enregistrées'); rafraichirNutrition();
+    });
+    couche.querySelector('[data-f="origine"]')?.addEventListener('click', () => { S.modifierAliment(ref, {}); fermer(); toast('Valeurs d\'origine'); rafraichirNutrition(); });
+  };
+}
+
+function fenetrePerso(p, apres = null) {
+  const nouveau = !p;
+  const v = p || { nom: '', valeurs: {} };
+  ouvrirFenetre(`
+    <form>
+      <h2>${nouveau ? 'Aliment perso' : esc(v.nom)}</h2>
+      <label class="champ"><span>Nom</span><input name="nom" value="${esc(v.nom)}" autocomplete="off" autocapitalize="sentences" placeholder="Levure maltée, lait de soja enrichi…"></label>
+      <p class="aide">Valeurs pour 100 g, comme sur l'étiquette. Laisse vide ce que tu ne connais pas.</p>
+      ${champsValeurs(v.valeurs)}
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+      ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer cet aliment</button></div>'}
+    </form>`, (fd) => {
+    const nom = String(fd.get('nom') || '').trim();
+    if (!nom) return toast('Donne un nom à l\'aliment');
+    const valeurs = Object.fromEntries(Object.entries(lireValeurs(fd)).filter(([, x]) => x != null));
+    const rec = { ...(p || {}), nom, valeurs };
+    S.enregistrerPerso(rec);
+    const final = S.nutrition().perso.find((x) => x.nom === nom && (p ? x.id === p.id : true));
+    toast('Aliment enregistré');
+    if (apres) return apres(final);
+    fermer(); rafraichirNutrition();
+  });
+  couche.querySelector('[data-f="supprimer"]')?.addEventListener('click', (ev) => {
+    if (!confirmerDeux(ev.currentTarget)) return;
+    S.supprimerPerso(p.id); fermer(); toast('Aliment supprimé'); rafraichirNutrition();
+  });
+}
+
+function fenetreComplement(c) {
+  const nouveau = !c;
+  const v = c || { nom: '', valeurs: {} };
+  ouvrirFenetre(`
+    <form>
+      <h2>${nouveau ? 'Complément' : esc(v.nom)}</h2>
+      <label class="champ"><span>Nom</span><input name="nom" value="${esc(v.nom)}" autocomplete="off" autocapitalize="sentences" placeholder="B12, vitamine D3, oméga-3 d'algue…"></label>
+      <p class="aide">Quantités par prise, d'après l'étiquette. Ne remplis que ce qu'il contient.</p>
+      ${champsValeurs(v.valeurs)}
+      <button class="btn btn-principal btn-large">${nouveau ? 'Enregistrer et l\'ajouter à ma routine' : 'Enregistrer'}</button>
+      ${nouveau ? '' : '<div class="actions-sec"><button type="button" class="lien danger" data-f="supprimer">Supprimer ce complément</button></div>'}
+    </form>`, (fd) => {
+    const nom = String(fd.get('nom') || '').trim();
+    if (!nom) return toast('Donne un nom au complément');
+    const valeurs = Object.fromEntries(Object.entries(lireValeurs(fd)).filter(([, x]) => x != null));
+    S.enregistrerComplement({ ...(c || {}), nom, valeurs });
+    if (nouveau) {
+      const cree = S.nutrition().complements.slice(-1)[0];
+      return fenetreElement({ type: 'complement', ref: cree.id });
+    }
+    fermer(); toast('Complément enregistré'); rafraichirNutrition();
+  });
+  couche.querySelector('[data-f="supprimer"]')?.addEventListener('click', (ev) => {
+    if (!confirmerDeux(ev.currentTarget)) return;
+    S.supprimerComplement(c.id); fermer(); toast('Complément supprimé'); rafraichirNutrition();
+  });
+}
+
+/** Assemblage : un mélange nommé, défini une fois avec ses proportions (en grammes). */
+function vueAssemblage(id) {
+  flottant.innerHTML = '';
+  const nut = S.nutrition();
+  const a = nut.assemblages.find((x) => x.id === id);
+  if (!a) return aller('#/nutrition/routine');
+  const total = a.ingredients.reduce((s, x) => s + (x.g || 0), 0);
+  const dans = nut.routine.find((x) => x.type === 'assemblage' && x.ref === id);
+  app.innerHTML = `
+    <header class="bandeau-tete">
+      <div class="bandeau-ligne">
+        <button class="btn-icone sur-couleur" data-action="routine" aria-label="Retour">${I.retour}</button>
+        <div class="bandeau-titre"><small>Assemblage · ${fmtNut(total)} g en tout</small><h1>${esc(a.nom)}</h1></div>
+      </div>
+      ${actions([['ingredient', 'plus', 'Ingrédient', `data-id="${id}"`], ['renommer-assemblage', 'crayon', 'Renommer', `data-id="${id}"`], ['assemblage-routine', 'feuille', dans ? 'Dans ma routine' : 'À ma routine', `data-id="${id}"`]])}
+    </header>
+    ${a.ingredients.length ? `<ul class="historique">${a.ingredients.map((x, i) => `<li><button class="ligne-histo" data-action="ingredient-modifier" data-id="${id}" data-i="${i}">
+      <span class="histo-texte"><strong>${esc(R.nomDe(x, nut))}</strong><small>${fmtNut(x.g)} g · ${total ? Math.round((x.g / total) * 100) : 0} % du mélange</small></span><span class="chevron-droit">${I.droite}</span></button></li>`).join('')}</ul>`
+      : '<p class="vide">Ajoute les ingrédients avec leurs quantités pour une préparation : l\'appli en tire les proportions.</p>'}
+    <p class="aide centre">Dans ta routine, tu indiques ensuite la quantité que tu en manges (en grammes) et combien de fois : les nutriments sont répartis selon ces proportions.</p>
+    <div class="pied"><button class="lien danger" data-action="supprimer-assemblage" data-id="${id}">Supprimer cet assemblage</button></div>`;
+  window.scrollTo(0, 0);
+}
+
+function fenetreIngredient(a, i) {
+  const x = a.ingredients[i];
+  ouvrirFenetre(`
+    <form>
+      <h2>${esc(R.nomDe(x, S.nutrition()))}</h2>
+      <label class="champ"><span>Quantité dans le mélange (g)</span><input name="g" inputmode="decimal" value="${x.g ?? ''}"></label>
+      <button class="btn btn-principal btn-large">Enregistrer</button>
+      <div class="actions-sec"><button type="button" class="lien danger" data-f="retirer">Retirer l'ingrédient</button></div>
+    </form>`, (fd) => {
+    const g = num(fd.get('g'));
+    if (!(g > 0)) return toast('Indique la quantité en grammes');
+    x.g = g; S.enregistrerAssemblage(a); fermer(); vueAssemblage(a.id);
+  });
+  couche.querySelector('[data-f="retirer"]').onclick = () => { a.ingredients.splice(i, 1); S.enregistrerAssemblage(a); fermer(); vueAssemblage(a.id); };
+}
+
+function fenetreNomAssemblage(a) {
+  ouvrirFenetre(`
+    <form>
+      <h2>${a ? 'Renommer' : 'Nouvel assemblage'}</h2>
+      <label class="champ"><span>Nom</span><input name="nom" value="${esc(a?.nom || '')}" autocomplete="off" autocapitalize="sentences" placeholder="Bol yaourt et graines, quiche végétarienne…"></label>
+      <button class="btn btn-principal btn-large">${a ? 'Enregistrer' : 'Créer'}</button>
+    </form>`, (fd) => {
+    const nom = String(fd.get('nom') || '').trim();
+    if (!nom) return toast('Donne un nom');
+    if (a) { a.nom = nom; S.enregistrerAssemblage(a); fermer(); return vueAssemblage(a.id); }
+    S.enregistrerAssemblage({ nom, ingredients: [] });
+    const cree = S.nutrition().assemblages.slice(-1)[0];
+    fermer(); aller(`#/nutrition/assemblage/${cree.id}`);
+  });
+}
+
+/** Cartes ajoutées à la fiche d'un nutriment suivi : ta couverture, d'où il vient, aliments riches. */
+let richesFiltre = 'vegetarien';
+function cartesRoutineNutriment(n) {
+  const cle = R.cleDe(n.id);
+  if (!cle) return '';
+  const nut = S.nutrition();
+  const cov = couvertureFiches().get(n.id);
+  const u = R.UNITES[cle];
+  const dansRoutine = new Set(nut.routine.map((x) => `${x.type}|${x.ref}`));
+  const riches = R.plusRiches(cle, nut, { filtre: richesFiltre });
+  const epa = n.id === 'omega3' ? couvertureFiches().epadha : null;
+  return `
+    ${nut.routine.length ? `<div class="carte-texte"><p class="graphe-titre">Ta couverture <small>moyenne par jour selon ta routine</small></p>
+      <p class="couv-chiffre"><b>${cov.incomplet && cov.pct < 100 ? '≥ ' : ''}${fmtNut(cov.total)} ${u}</b> sur ${fmtNut(cov.besoin)} ${u}</p>
+      ${jaugeCouverture(cov)}
+      ${epa ? `<p class="aide">EPA + DHA : ${fmtNut(epa.total * 1000)} mg par jour (repère : 500 mg, dont 250 mg de DHA).</p>` : ''}
+      ${cov.contributions.length ? `<ul class="contributions">${cov.contributions.slice(0, 8).map(({ el, valeur }) => `<li><span>${esc(R.nomDe(el, nut))}</span><b>${fmtNut(valeur)} ${u}</b><small>${Math.round((valeur / cov.total) * 100)} %</small></li>`).join('')}</ul>` : '<p class="aide">Rien dans ta routine n\'en apporte pour l\'instant.</p>'}
+      ${cov.incomplet ? '<p class="aide">Certains éléments de ta routine n\'ont pas de valeur pour ce nutriment : la couverture réelle est sans doute un peu plus haute.</p>' : ''}
+    </div>` : ''}
+    <div class="carte-texte"><p class="graphe-titre">Les plus riches <small>pour 100 g · touche pour essayer</small></p>
+      <div class="choix">${[['vegetarien', 'Végétarien'], ['base', 'Aliments de base'], ['tout', 'Tout']].map(([k, t]) => `<button class="puce ${richesFiltre === k ? 'choisi' : ''}" data-action="riches-tout" data-v="${k}">${t}</button>`).join('')}</div>
+      <ul class="riches">${riches.map((x) => `<li><button data-action="essai" data-type="${x.type}" data-ref="${x.ref}"><span>${esc(x.nom)}${dansRoutine.has(`${x.type}|${x.ref}`) ? '<small class="dans-routine">dans ta routine</small>' : ''}${x.src ? `<small class="cv-src">${esc(x.src)}</small>` : ''}</span><b>${fmtNut(x.valeur)} <small>${u}</small></b></button></li>`).join('')}</ul>
+      <p class="aide">Teneur pour 100 g : à toi de voir la portion réaliste (on mange 30 g de levure, pas 100 g de poivre). L'essai montre l'effet réel sur ta couverture.</p>
+    </div>`;
 }
 
 // --- Base d'idées d'exercices -----------------------------------------------------
@@ -3751,6 +4210,23 @@ app.addEventListener('click', (ev) => {
     case 'nutrition': return aller('#/nutrition');
     case 'nutriment': return aller(`#/nutriment/${d.id}`);
     case 'filtre-nutrition': filtreNutrition.famille = d.f; return vueNutrition();
+    case 'routine': return aller('#/nutrition/routine');
+    case 'ajout-aliment': return fenetreChoixAliment((c) => fenetreElement(c));
+    case 'nouvel-assemblage': return fenetreNomAssemblage(null);
+    case 'nouveau-complement': return fenetreComplement(null);
+    case 'nouvel-aliment-perso': return fenetrePerso(null);
+    case 'element-routine': { const e = S.nutrition().routine.find((x) => x.id === d.id); return e && fenetreElement(null, e); }
+    case 'comparer-routine': { comparerVersion = d.d || null; const y = window.scrollY; vueRoutine(); return window.scrollTo(0, y); }
+    case 'assemblage': return aller(`#/nutrition/assemblage/${d.id}`);
+    case 'complement': return fenetreComplement(S.nutrition().complements.find((x) => x.id === d.id));
+    case 'essai': return R.chargerBase().then(() => fenetreElement({ type: d.type, ref: d.ref }));
+    case 'aliment': return R.chargerBase().then(() => fenetreAliment(d.ref));
+    case 'riches-tout': { richesFiltre = d.v; return rafraichirNutrition(); }
+    case 'ingredient': { const a = S.nutrition().assemblages.find((x) => x.id === d.id); return fenetreChoixAliment((c) => { a.ingredients.push({ ...c, g: 50 }); S.enregistrerAssemblage(a); fenetreIngredient(a, a.ingredients.length - 1); vueAssemblage(a.id); }, { titre: 'Ajouter un ingrédient', assemblages: false }); }
+    case 'ingredient-modifier': { const a = S.nutrition().assemblages.find((x) => x.id === d.id); return fenetreIngredient(a, Number(d.i)); }
+    case 'renommer-assemblage': return fenetreNomAssemblage(S.nutrition().assemblages.find((x) => x.id === d.id));
+    case 'assemblage-routine': return fenetreElement({ type: 'assemblage', ref: d.id });
+    case 'supprimer-assemblage': { if (!confirmerDeux(el)) return toast('Touche encore pour supprimer l\'assemblage'); S.supprimerAssemblage(d.id); toast('Assemblage supprimé'); return aller('#/nutrition/routine'); }
     case 'ouvrir-idee': return aller(`#/idee/${d.id}`);
     case 'nouvelle-idee': return nouvelleIdee();
     case 'nouvelle-note': return fenetreNote(null);
